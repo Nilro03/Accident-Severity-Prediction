@@ -1,6 +1,8 @@
 """
 AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition
-4 pages: Overview, Explore, Predict, Model
+5 pages: Overview, Explore, Predict, Policy, Model
+
+FYP: collision-severity prediction to support road-safety policy (MIROS, JPJ) and SDG 3.6 / SDG 11.2.
 
 Run:  streamlit run app.py
 Needs Streamlit >= 1.46 for the real top menu (older versions fall back to the sidebar menu).
@@ -13,15 +15,14 @@ the folder of app.py itself, or the folder named in the environment variable STA
     STATS19_Streamlit_Cleaned_150K.csv        } needed by every page
     STATS19_Streamlit_Test_Predictions.csv    }   (Cell D re-exports the predictions of the FINAL model)
     STATS19_v6_All_Results.csv                }   (written by Cell B)
-    STATS19_Balancing_Summary.csv             optional (Model Training page)
-    STATS19_Feature_Importance.csv            optional (Model Training page)
-    STATS19_Best_Model.joblib                 } needed by Predict Severity and Future Scenario
+    STATS19_Balancing_Summary.csv             optional (Model page)
+    STATS19_Feature_Importance.csv            optional (Model page)
+    STATS19_Best_Model.joblib                 } needed by Predict
     STATS19_Streamlit_Model_Settings.json     }   (both re-exported by Cell D)
     STATS19_Model_<Name>.joblib               optional, one per model (notebook Cell E): lets the Predict page switch models
 
-The dashboard follows the FINAL model chosen at the end of the notebook (Cell D: XGBoost + its best balancing
-option + decision rule). Nothing about the model is hard-coded: name, balancing option, decision-rule weights and
-the list of predictors are read from the exported files, so re-running Cell D with another model just works.
+The dashboard follows the FINAL model chosen at the end of the notebook (Cell D). Nothing about the model is
+hard-coded: name, balancing option, decision-rule weights and the list of predictors are read from the exported files.
 
 THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings > Theme.
 The dashboard follows it automatically. Do NOT add a [theme] section to .streamlit/config.toml.
@@ -62,14 +63,14 @@ DOW = {1: "Sun", 2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri", 7: "Sat"}
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 RUSH_HOURS = [7, 8, 9, 16, 17, 18, 19]          # same rule as the notebook: 07:00-09:59 and 16:00-19:59
 
-# Mid-tone colours that stay readable on BOTH the light and the dark theme
-ACCENT, GREEN, ORANGE, RED, GREY, BLUE = "#2E9BD6", "#22B07D", "#F59E0B", "#EF4444", "#8A94A6", "#4F6BED"
-CYAN = ACCENT
+# Road-marking amber is the brand colour; blue is the secondary chart colour. Mid-tones read on light AND dark.
+ACCENT, GREEN, ORANGE, RED, GREY, BLUE = "#F2A900", "#22B07D", "#F59E0B", "#EF4444", "#8A94A6", "#4F6BED"
+CYAN = "#38A3D8"
 SEV_COLOR = {"Fatal": RED, "Serious": ORANGE, "Slight": GREEN}
 METHOD_COLOR = {"No balancing": GREY, "Class weights": ORANGE, "SMOTE (simple)": CYAN, "SMOTENC": BLUE,
                 "Borderline-SMOTE": GREEN}
 NEUTRAL = "rgba(128,128,128,.18)"       # tracks / land / grid: a translucent grey works on any background
-ACCENT_SCALE = [[0, "rgba(46,155,214,.10)"], [1, ACCENT]]                       # low = almost transparent
+ACCENT_SCALE = [[0, "rgba(242,169,0,.08)"], [1, ACCENT]]                       # low = almost transparent
 HEAT_SCALE = [[0, "rgba(245,158,11,.08)"], [0.55, ORANGE], [1, RED]]
 
 MODEL_ORDER = ["Random Forest", "SVM", "LightGBM", "XGBoost"]
@@ -87,6 +88,13 @@ HELP = {
     "within": "Share of predictions that were exactly right or only one severity level away "
               "(e.g. said 'Serious', was 'Slight').",
     "mcc": "Matthews correlation: one number for all three classes together. 0 = no better than guessing, 1 = perfect.",
+}
+
+# What a responder could do for each predicted level (decision support only, shown on the Predict page)
+RESPONSE = {
+    1: "Treat as a possible fatality: full emergency response (ambulance and rescue), alert traffic control and enforcement.",
+    2: "Likely serious injury: priority ambulance dispatch and a trauma-capable hospital on standby.",
+    3: "Likely slight injury: standard response; focus on clearing the scene and keeping traffic moving.",
 }
 
 # Friendly names for the model's predictors
@@ -163,121 +171,121 @@ def fname(f):
 
 
 # ================================================================= styling (theme-agnostic CSS)
-# Every colour below is derived from the CURRENT text colour (currentColor) or is a translucent tint,
-# so the same CSS looks right on Streamlit's light and dark themes without Python knowing which is active.
+# Visual language: road signage. Hazard-stripe bars, lane-marking dividers, condensed sign lettering, mono labels,
+# square corners. Every colour is derived from the CURRENT text colour (currentColor) or is a translucent tint,
+# so the same CSS looks right on Streamlit's light and dark themes.
 CSS = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 :root{
-  --accent:#2E9BD6; --accent2:#22B07D; --warn:#F59E0B;
-  --card:rgba(128,128,128,.08); --line:rgba(128,128,128,.28); --tint:rgba(46,155,214,.16);
-  --shadow:rgba(0,0,0,.14);
+  --accent:#F2A900; --accent2:#38A3D8; --warn:#F59E0B;
+  --card:rgba(128,128,128,.07); --line:rgba(128,128,128,.30); --tint:rgba(242,169,0,.15);
+  --shadow:rgba(0,0,0,.12);
+  --disp:'Barlow Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @supports (color: color-mix(in srgb, red 50%, blue)){
   :root{
-    --card:color-mix(in srgb, currentColor 6%, transparent);
-    --line:color-mix(in srgb, currentColor 16%, transparent);
-    --tint:color-mix(in srgb, var(--accent) 18%, transparent);
+    --card:color-mix(in srgb, currentColor 5%, transparent);
+    --line:color-mix(in srgb, currentColor 18%, transparent);
+    --tint:color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
-/* App shell: keep Streamlit's own background (so the theme switch works) and add a soft accent glow */
-.stApp{background-image:radial-gradient(1100px 520px at 88% -8%, rgba(46,155,214,.16), transparent 62%),
-                        radial-gradient(900px 480px at -6% 4%, rgba(34,176,125,.09), transparent 60%);
+.stApp{background-image:radial-gradient(900px 420px at 100% -10%, rgba(242,169,0,.10), transparent 62%);
        background-attachment:fixed;}
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
 .block-container{padding-top:5.2rem;padding-bottom:3rem;max-width:1440px;}
 html{scroll-behavior:smooth;}
-h1,h2,h3,h4{letter-spacing:-.02em;}
+h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 .muted{opacity:.72;}
 
-/* Brand bar */
-.topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 18px;
-        padding:4px 0 14px;border-bottom:1px solid var(--line);}
-.brand{font-size:1.3rem;font-weight:800;display:flex;align-items:center;gap:10px;letter-spacing:-.02em;}
-.brand .logo{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;
-             background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(46,155,214,.35);}
-.brand b{color:var(--accent);}
-.tagline{font-size:.85rem;opacity:.7;}
+/* Hero: dark asphalt panel, hazard stripe on top, lane marking along the bottom */
+.hero{position:relative;overflow:hidden;padding:36px 38px 44px;border-radius:6px;margin-bottom:22px;color:#EAF0F7;
+      background:linear-gradient(120deg,#0B1220 0%,#111B2E 55%,#16233A 100%);
+      border:1px solid rgba(242,169,0,.45);box-shadow:0 14px 36px var(--shadow);}
+.hero::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;
+              background:repeating-linear-gradient(-45deg,#F2A900 0 12px,#0B1220 12px 24px);}
+.hero::after{content:"";position:absolute;left:0;right:0;bottom:16px;height:3px;opacity:.55;
+             background:repeating-linear-gradient(90deg,rgba(242,169,0,.8) 0 30px,transparent 30px 60px);}
+.hero .hero-title{font-family:var(--disp);font-size:clamp(2rem,3.6vw,3.2rem);text-transform:uppercase;
+                  letter-spacing:.01em;line-height:1.02;font-weight:800;margin:16px 0 10px;padding:0;}
+.hero p{font-size:1.02rem;margin:0;max-width:880px;line-height:1.6;color:#B9C6D8;}
+.tag{display:inline-block;font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;font-weight:600;color:#111;
+     text-transform:uppercase;background:var(--accent);padding:4px 10px;border-radius:2px;}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;}
+.hchip{font-family:var(--mono);font-size:.72rem;padding:5px 10px;border:1px solid rgba(242,169,0,.6);color:#F2D58A;
+       border-radius:3px;}
 
-/* Hero */
-.hero{position:relative;overflow:hidden;padding:30px 34px;border-radius:22px;margin-bottom:22px;
-      background:linear-gradient(125deg,rgba(46,155,214,.22),rgba(34,176,125,.10) 60%,rgba(46,155,214,.06));
-      border:1px solid rgba(46,155,214,.38);box-shadow:0 12px 34px var(--shadow);}
-.hero .hero-title{font-size:clamp(1.7rem,3vw,2.5rem);margin:10px 0 8px;line-height:1.14;font-weight:800;
-                  letter-spacing:-.02em;padding:0;}
-.hero p{font-size:1.02rem;margin:0;max-width:900px;line-height:1.6;opacity:.85;}
-.tag{display:inline-flex;align-items:center;font-size:.7rem;letter-spacing:1.4px;font-weight:700;color:var(--accent);
-     text-transform:uppercase;border:1px solid rgba(46,155,214,.55);border-radius:999px;padding:5px 11px;
-     background:rgba(46,155,214,.08);}
-.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:8px;}
+/* Section headings: numbered road-sign plate + dashed lane line */
+.sect{display:flex;align-items:center;gap:12px;margin:30px 0 4px;}
+.sect .n{font-family:var(--mono);font-size:.78rem;font-weight:700;background:var(--accent);color:#111;
+         padding:5px 8px;border-radius:2px;line-height:1;}
+.sect h3{margin:0;padding:0;font-family:var(--disp);font-size:1.6rem;font-weight:700;text-transform:uppercase;
+         letter-spacing:.02em;}
+.sect::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90deg,var(--line) 0 10px,transparent 10px 18px);}
 
-/* Cards and metric blocks */
-[data-testid="stMetric"],[data-testid="stPlotlyChart"],[data-testid="stAlert"],.glass,.step,[data-testid="stExpander"]{
-  background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px var(--shadow);
-  transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;}
-[data-testid="stMetric"]{padding:16px 18px;}
-[data-testid="stMetricValue"]{color:var(--accent);font-weight:750;}
+/* Panels and metric blocks (square, lane-marked on the left) */
+[data-testid="stMetric"],[data-testid="stPlotlyChart"],[data-testid="stAlert"],.glass,[data-testid="stExpander"]{
+  background:var(--card);border:1px solid var(--line);border-radius:4px;
+  transition:border-color .2s ease,background .2s ease;}
+[data-testid="stMetric"]{padding:16px 18px;border-left:4px solid var(--accent);}
+[data-testid="stMetricLabel"] p{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}
+[data-testid="stMetricValue"]{font-family:var(--disp);font-size:2.3rem;font-weight:700;}
 [data-testid="stPlotlyChart"]{padding:8px;}
-[data-testid="stMetric"]:hover,.glass:hover,.step:hover{transform:translateY(-2px);border-color:rgba(46,155,214,.55);}
-.glass{padding:18px 20px;height:100%;margin-bottom:1rem;}   /* the 1rem cancels Streamlit's negative bottom margin on markdown blocks */
-.glass h4{margin:0 0 8px;color:var(--accent);font-size:1rem;padding:0;}
+[data-testid="stMetric"]:hover,.glass:hover{border-color:var(--accent);background:var(--tint);}
+.glass{padding:18px 20px;height:100%;margin-bottom:1rem;border-left:4px solid var(--accent);}
+.glass h4{margin:0 0 8px;font-family:var(--disp);font-size:1.15rem;text-transform:uppercase;letter-spacing:.03em;padding:0;}
 .glass p{margin:0;font-size:.92rem;line-height:1.55;opacity:.9;}
-.insight .lbl{font-size:.78rem;letter-spacing:.8px;text-transform:uppercase;opacity:.65;font-weight:650;}
-.insight .big{font-size:2.1rem;font-weight:800;color:var(--accent);line-height:1.15;margin:4px 0 6px;}
-.callout{padding:16px 20px;border-radius:16px;margin:8px 0 18px;font-size:1rem;line-height:1.55;
-         background:linear-gradient(90deg,rgba(34,176,125,.20),rgba(34,176,125,.05));border:1px solid rgba(34,176,125,.5);}
-.callout.warn{background:linear-gradient(90deg,rgba(245,158,11,.20),rgba(245,158,11,.05));border-color:rgba(245,158,11,.55);}
+.insight .lbl{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
+.insight .big{font-family:var(--disp);font-size:2.6rem;font-weight:800;line-height:1.1;margin:6px 0 8px;
+              display:inline-block;border-bottom:4px solid var(--accent);}
+.callout{padding:14px 18px;border-radius:4px;margin:8px 0 18px;font-size:.98rem;line-height:1.55;
+         background:linear-gradient(90deg,rgba(34,176,125,.16),rgba(34,176,125,.04));border:1px solid rgba(34,176,125,.45);
+         border-left:5px solid #22B07D;}
+.callout.warn{background:linear-gradient(90deg,rgba(245,158,11,.18),rgba(245,158,11,.04));border-color:rgba(245,158,11,.5);
+              border-left-color:#F59E0B;}
+.brief{white-space:pre-wrap;font-family:var(--mono);font-size:.84rem;line-height:1.65;padding:18px 20px;
+       border:1px dashed var(--line);border-radius:4px;background:var(--card);}
 
 /* Tables */
-.tbl-wrap{overflow-x:auto;border-radius:14px;background:var(--card);border:1px solid var(--line);
-          box-shadow:0 4px 18px var(--shadow);margin-bottom:8px;}
+.tbl-wrap{overflow-x:auto;border-radius:4px;background:var(--card);border:1px solid var(--line);margin-bottom:8px;}
 .tbl{width:100%;border-collapse:collapse;font-size:.92rem;}
 .tbl th,.tbl td{padding:11px 14px;text-align:right;white-space:nowrap;}
 .tbl th:first-child,.tbl td:first-child{text-align:left;}
-.tbl thead th{background:var(--tint);font-weight:700;}
+.tbl thead th{background:var(--tint);font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;}
 .tbl tbody th{font-weight:600;}
 .tbl tbody tr + tr th,.tbl tbody tr + tr td{border-top:1px solid var(--line);}
-.tbl td.best{background:var(--tint);font-weight:700;color:var(--accent);}
-
-/* Workflow */
-.steps{display:flex;gap:10px;align-items:stretch;margin:8px 0 20px;}
-.step{flex:1;padding:14px;text-align:center;}
-.step b{color:var(--accent);display:block;margin-bottom:5px;}
-.step span{font-size:.84rem;line-height:1.4;opacity:.85;}
-.arrow{align-self:center;color:var(--accent);font-size:1.1rem;}
+.tbl td.best{background:var(--tint);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent);}
 hr{border-color:var(--line);}
 button:active{transform:scale(.98);}
 [data-baseweb="select"] > div:hover{border-color:var(--accent) !important;}
+button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;}
+[data-baseweb="tab-highlight"]{background:var(--accent) !important;}
 
-/* Loading */
-.loader{max-width:480px;margin:32px auto;padding:24px;border-radius:16px;text-align:center;background:var(--card);border:1px solid var(--line);}
-.road{position:relative;height:36px;overflow:hidden;border-bottom:2px dashed var(--line);}
-.car{position:absolute;bottom:2px;font-size:1.6rem;animation:drive 1.7s linear infinite;}
+/* Loading (own class names so they do not clash with the collision scene) */
+.loader{max-width:480px;margin:32px auto;padding:24px;border-radius:6px;text-align:center;background:var(--card);border:1px solid var(--line);}
+.lroad{position:relative;height:36px;overflow:hidden;border-bottom:2px dashed var(--line);}
+.lcar{position:absolute;bottom:2px;font-size:1.6rem;animation:drive 1.7s linear infinite;}
 @keyframes drive{0%{left:-12%;}100%{left:104%;}}
-.loader-title{margin-top:12px;font-weight:700;}
+.loader-title{margin-top:12px;font-weight:700;animation:pulse 1.6s ease-in-out infinite;}
 .loader-sub{opacity:.65;font-size:.84rem;}
-[data-testid="stProgress"] [role="progressbar"] > div{background:linear-gradient(90deg,#2E9BD6,#22B07D) !important;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+[data-testid="stProgress"] [role="progressbar"] > div{background:linear-gradient(90deg,#F2A900,#F59E0B) !important;}
 
-/* Animated score bars, legend chips, pop-in numbers */
+/* Animated score bars */
 .bars{display:flex;flex-direction:column;gap:16px;margin:10px 0 8px;}
 .bar-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:.96rem;}
-.bar-row .name{font-weight:700;}
+.bar-row .name{font-family:var(--disp);font-size:1.2rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;}
 .bar-row .desc{opacity:.65;font-size:.82rem;margin-left:8px;}
-.bar-row .val{font-weight:800;font-variant-numeric:tabular-nums;}
-.bar-row.pick .name{color:var(--accent);}
-.track{position:relative;height:16px;border-radius:999px;background:var(--card);border:1px solid var(--line);margin-top:6px;}
-.fill{height:100%;width:0;border-radius:999px;animation:grow 1s cubic-bezier(.2,.75,.25,1) forwards;animation-delay:var(--d,0s);}
+.bar-row .val{font-family:var(--mono);font-weight:600;font-variant-numeric:tabular-nums;}
+.track{position:relative;height:14px;border-radius:2px;background:var(--card);border:1px solid var(--line);margin-top:6px;}
+.fill{height:100%;width:0;border-radius:1px;animation:grow 1s cubic-bezier(.2,.75,.25,1) forwards;animation-delay:var(--d,0s);}
 @keyframes grow{from{width:0}to{width:var(--w)}}
-.mark{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:2px;background:currentColor;opacity:.55;}
-.legend{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px;}
-.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);
-      background:var(--card);font-size:.86rem;}
-.chip i{width:10px;height:10px;border-radius:50%;display:inline-block;}
+.mark{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:1px;background:currentColor;opacity:.55;}
 .insight .big{animation:pop .65s cubic-bezier(.2,.9,.3,1.25) backwards;}
 @keyframes pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
-.loader-title{animation:pulse 1.6s ease-in-out infinite;}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
 
-/* Equal-height cards: every card in a row stretches to the tallest one */
+/* Equal-height cards */
 [data-testid="stHorizontalBlock"]{align-items:stretch !important;}
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{height:100%;}
 [data-testid="stElementContainer"]:has(.glass),
@@ -288,43 +296,21 @@ button:active{transform:scale(.98);}
 [data-testid="stElementContainer"]:has(.glass) > * > * > *{flex:1 1 auto;display:flex;flex-direction:column;}
 [data-testid="stMetric"]{height:100%;}
 
-/* Website-style top navigation bar: solid bar, logo left, links beside it, thin line underneath */
-[data-testid="stHeader"]{
-  border-bottom:1px solid var(--line);
-  box-shadow:0 2px 14px var(--shadow);
-}
+/* Top navigation bar */
+[data-testid="stHeader"]{border-bottom:1px solid var(--line);box-shadow:0 2px 14px var(--shadow);}
 [data-testid="stToolbar"]{padding:0 .5rem;}
 [data-testid="stHeaderLogo"]{height:2rem;width:auto;}
 [data-testid="stTopNavLinkContainer"]{gap:2px;}
-
-/* Top navigation links: quiet text links, accent underline on the current page */
 [data-testid="stTopNavLink"]{
-  background:transparent !important;
-  border-radius:8px !important;
-  font-size:.92rem !important;
-  font-weight:600 !important;
-  padding:.45rem .85rem !important;
-  opacity:.72;
-  transition:opacity .15s ease, background .15s ease !important;
-}
-[data-testid="stTopNavLink"]:hover{
-  opacity:1;
-  background:var(--tint) !important;
-}
-[data-testid="stTopNavLink"][aria-current="page"]{
-  opacity:1;
-  background:transparent !important;
-  color:var(--accent) !important;
-  box-shadow:inset 0 -2px 0 var(--accent) !important;
-  border-radius:0 !important;
-}
+  background:transparent !important;border-radius:0 !important;font-family:var(--mono) !important;
+  font-size:.76rem !important;font-weight:600 !important;letter-spacing:.07em;text-transform:uppercase;
+  padding:.5rem .9rem !important;opacity:.7;transition:opacity .15s ease, background .15s ease !important;}
+[data-testid="stTopNavLink"]:hover{opacity:1;background:var(--tint) !important;}
+[data-testid="stTopNavLink"][aria-current="page"]{opacity:1;color:inherit !important;
+  box-shadow:inset 0 -3px 0 var(--accent) !important;}
+[data-testid="stSidebarNavLink"][aria-current="page"]{background:var(--tint) !important;}
 
-[data-testid="stSidebarNavLink"][aria-current="page"] {
-  background: var(--tint) !important;
-}
-
-
-/* Overview: animated collision scene. One 9 s loop = one collision; the 27 s loop = Slight, Serious, Fatal. */
+/* Overview: clickable collision scene. One 9 s loop = one collision; 27 s loop = Slight, Serious, Fatal. */
 @property --nw{syntax:'<integer>';initial-value:0;inherits:false;}
 @property --nt{syntax:'<integer>';initial-value:0;inherits:false;}
 .cnt{animation:countup 1.8s cubic-bezier(.2,.8,.2,1) .25s backwards;counter-reset:cw var(--nw) ct var(--nt);}
@@ -333,17 +319,21 @@ button:active{transform:scale(.98);}
 .cnt{--nw:var(--tw,0);--nt:var(--tt,0);}
 @keyframes countup{from{--nw:0;--nt:0;}to{--nw:var(--tw,0);--nt:var(--tt,0);}}
 
-.scene{border-radius:22px;overflow:hidden;margin-bottom:22px;border:1px solid var(--line);box-shadow:0 12px 34px var(--shadow);
-       background:linear-gradient(180deg,rgba(15,23,42,.92),rgba(15,23,42,.98));color:#E5EDF7;}
+.scene{border-radius:6px;overflow:hidden;margin:6px 0 22px;border:1px solid rgba(242,169,0,.4);box-shadow:0 12px 34px var(--shadow);
+       background:linear-gradient(180deg,rgba(11,18,32,.96),rgba(11,18,32,.99));color:#E5EDF7;cursor:grab;
+       user-select:none;-webkit-user-select:none;}
+.scene:active{cursor:grabbing;}
+.scene:active *{animation-play-state:paused !important;}          /* hold the scene = freeze the frame */
 .scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
-.scene-head .big{font-size:2.1rem;font-weight:800;letter-spacing:-.02em;color:#5CC0F2;line-height:1;}
+.scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:#F2B632;line-height:1;}
 .scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
+.scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
 .stage{position:relative;height:196px;overflow:hidden;
        background-image:radial-gradient(rgba(148,163,184,.16) 1px,transparent 1.2px);background-size:22px 22px;}
 .layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
 .road{position:absolute;left:0;right:0;bottom:0;height:44px;background:#0A101D;border-top:2px solid rgba(148,163,184,.35);}
 .road::after{content:"";position:absolute;left:0;right:0;top:20px;height:3px;
-             background:repeating-linear-gradient(90deg,rgba(226,232,240,.55) 0 26px,transparent 26px 50px);}
+             background:repeating-linear-gradient(90deg,rgba(242,169,0,.7) 0 26px,transparent 26px 50px);}
 .veh{position:absolute;bottom:41px;left:50%;width:108px;height:46px;}
 .veh.a{margin-left:-108px;animation:carA 9s infinite;}
 .veh.b{margin-left:-4px;animation:carB 9s infinite;}
@@ -383,28 +373,33 @@ button:active{transform:scale(.98);}
 @keyframes burst{0%,13.2%{opacity:0;transform:scale(.1);}13.6%{opacity:.95;transform:scale(.5);}
                  18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
 .badge{position:absolute;left:50%;bottom:122px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
-       padding:7px 14px;border-radius:999px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
-       background:rgba(15,23,42,.92);border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
+       padding:7px 14px;border-radius:3px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
+       background:rgba(11,18,32,.94);border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
        animation:badge 27s infinite;animation-delay:var(--dl);}
 .badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
 .badge span{font-weight:500;opacity:.75;}
 @keyframes badge{0%,14%{opacity:0;transform:translate(-50%,10px) scale(.85);}16%{opacity:1;transform:translate(-50%,0) scale(1.06);}
                  17.5%{transform:translate(-50%,0) scale(1);}29%{opacity:1;transform:translate(-50%,0);}
                  31%,100%{opacity:0;transform:translate(-50%,-8px);}}
-.sev-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px 20px;}
-.sev{padding:12px 14px;border-radius:14px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.06);
+.sev-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px 12px;}
+.sev{padding:12px 14px;border-radius:4px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.06);
      animation:sevon 27s infinite;animation-delay:var(--dl);}
+.sev.off{animation:none !important;}
 .sev .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
-.sev .nm{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.95rem;}
+.sev .nm{display:flex;align-items:center;gap:8px;font-family:var(--disp);font-weight:700;font-size:1.1rem;text-transform:uppercase;letter-spacing:.03em;}
 .sev .nm i{width:10px;height:10px;border-radius:50%;background:var(--bc);}
-.sev .pc{font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;}
+.sev .pc{font-family:var(--disp);font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums;}
 .sev .ds{font-size:.8rem;opacity:.65;margin-top:2px;}
 .sev .track{height:8px;background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.25);margin-top:10px;}
 @keyframes sevon{0%,13%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}
                  15%,29%{border-color:var(--bc);background:rgba(148,163,184,.14);}
                  31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
+/* Single replay (clicked severity): everything plays once and stays out of the way afterwards */
+.scene.once .veh,.scene.once .spark,.scene.once .burst,.scene.once .badge,.scene.once .sev,.scene.once .lamp,
+.scene.once .layer,.scene.once .mc{animation-iteration-count:1 !important;animation-fill-mode:forwards !important;}
+.scene.once .layer{animation-fill-mode:none !important;}
 
-/* Scene extras: trees, traffic light (turns red at the crash), motorcycle riding past */
+/* Scene extras: trees, traffic light, motorcycle */
 .scenery{position:absolute;inset:0;}
 .tree{position:absolute;bottom:44px;width:64px;height:100px;transform-origin:50% 100%;animation:sway 5.5s ease-in-out infinite;}
 .tree.big{left:8%;}
@@ -444,31 +439,30 @@ button:active{transform:scale(.98);}
            box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
 @keyframes moto{0%{translate:-120px 0;}100%{translate:100vw 0;}}
 
-/* Predict page: best-model card + model switcher */
-.bestm{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:16px;
-       margin:0 0 12px;background:linear-gradient(90deg,rgba(34,176,125,.20),rgba(34,176,125,.05));border:1px solid rgba(34,176,125,.5);}
+/* Predict page: best-model card */
+.bestm{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:4px;
+       margin:0 0 12px;background:linear-gradient(90deg,var(--tint),transparent);border:1px solid var(--line);border-left:5px solid var(--accent);}
 .bestm .who{display:flex;align-items:center;gap:14px;}
-.bestm .star{width:42px;height:42px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-size:1.3rem;
-             color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(46,155,214,.3);}
-.bestm .nm{font-size:1.3rem;font-weight:800;line-height:1.2;letter-spacing:-.01em;}
+.bestm .star{width:42px;height:42px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:1.3rem;
+             color:#111;background:var(--accent);}
+.bestm .nm{font-family:var(--disp);font-size:1.6rem;font-weight:800;line-height:1.1;text-transform:uppercase;letter-spacing:.02em;}
 .bestm .sub{font-size:.84rem;opacity:.72;margin-top:2px;}
 .bestm .stats{display:flex;gap:26px;flex-wrap:wrap;}
-.bestm .st b{display:block;font-size:1.35rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.2;}
-.bestm .st span{font-size:.78rem;opacity:.7;}
+.bestm .st b{display:block;font-family:var(--disp);font-size:1.7rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;}
+.bestm .st span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;opacity:.7;}
 
 /* Page-in animation (each page has its own keyframe name so it replays when you switch pages) */
 __ANIM__
 
 @media(max-width:760px){
  .block-container{padding-left:1rem;padding-right:1rem;padding-top:4.6rem;}
- .hero{padding:22px 20px;border-radius:18px;}
- .hero .hero-title{font-size:1.65rem;}
+ .hero{padding:24px 20px 36px;}
+ .hero .hero-title{font-size:1.9rem;}
  .hero p{font-size:.94rem;}
- .steps{flex-direction:column;}
- .arrow{transform:rotate(90deg);}
- .sev-row{grid-template-columns:1fr;padding:14px 16px 16px;}
+ .sev-row{grid-template-columns:1fr;padding:14px 16px 12px;}
  .scene-head{padding:16px 16px 0;}
- .scene-head .big{font-size:1.7rem;}
+ .scene-foot{padding:0 16px 14px;}
+ .scene-head .big{font-size:1.9rem;}
  .badge{bottom:116px;font-size:.8rem;}
  .tlight{left:84%;}
  .tree.big{left:3%;}
@@ -486,7 +480,8 @@ __ANIM__
 
 def page_anim_css():
     out = []
-    for key, kf in (("overview", "riseA"), ("explore", "riseB"), ("model", "riseC"), ("predict", "riseE")):
+    for key, kf in (("overview", "riseA"), ("explore", "riseB"), ("model", "riseC"), ("predict", "riseE"),
+                    ("policy", "riseF")):
         out.append(f"@keyframes {kf}{{from{{opacity:0;transform:translateY(22px)}}to{{opacity:1;transform:none}}}}")
         out.append(f".st-key-page_{key}>*{{animation:{kf} .6s cubic-bezier(.2,.75,.25,1) backwards}}")
         for i in range(2, 21):
@@ -500,7 +495,7 @@ LOADER_SECONDS = 1.6      # how long the first-load animation plays at least (se
 
 
 def loader_html(title, sub=""):
-    return ('<div class="loader"><div class="road"><span class="car">🚗</span></div>'
+    return ('<div class="loader"><div class="lroad"><span class="lcar">🚗</span></div>'
             f'<div class="loader-title">{html.escape(title)}</div><div class="loader-sub">{html.escape(sub)}</div></div>')
 
 
@@ -566,10 +561,11 @@ def html_table(df, fmt=None, highlight_max=False):
                 f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
 
 
-def hero(tag, title, sub):
-    """Page header card (same on every page): small pill, big title, one-line explanation."""
-    st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p></div>',
-                unsafe_allow_html=True)
+def hero(tag, title, sub, chips=None):
+    """Page header (same on every page): amber tag, big sign-style title, one-line explanation, optional chips."""
+    ch = "".join(f'<span class="hchip">{html.escape(c)}</span>' for c in (chips or []))
+    st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p>'
+                + (f'<div class="chips">{ch}</div>' if ch else "") + "</div>", unsafe_allow_html=True)
 
 
 SCENERY = (
@@ -581,43 +577,50 @@ MOTORCYCLE = ('<div class="mc"><div class="w w1"></div><div class="w w2"></div><
               '<div class="tank"></div><div class="seat"></div><div class="rider"></div></div>')
 
 
-def crash_scene(df):
-    """Animated collision scene for the Overview page. The numbers on it come from the data (share of each severity)."""
+def crash_scene(df, only=None):
+    """Animated collision scene. only=None loops Slight, Serious, Fatal; only=1/2/3 replays that one severity once.
+    The numbers on it come from the data (share of each severity)."""
     n = len(df)
     share = df["Severity"].value_counts(normalize=True).reindex([3, 2, 1]).fillna(0)      # Slight, Serious, Fatal
     big_n, big_unit = (round(n / 1000), "K") if n >= 10000 else (n, "")
     sevs = []
     for k, code in enumerate([3, 2, 1]):
         v = round(float(share[code]) * 100, 1)
-        sevs.append(dict(label=SEV_LABEL[code], plain=SEV_PLAIN[code], color=SEV_COLOR[SEV_LABEL[code]],
+        sevs.append(dict(code=code, label=SEV_LABEL[code], plain=SEV_PLAIN[code], color=SEV_COLOR[SEV_LABEL[code]],
                          w=int(v), t=int(round((v - int(v)) * 10)), val=v, delay=f"{k * 9}s"))
+    active = sevs if only is None else [x for x in sevs if x["code"] == only]
+    if only is not None:
+        active[0]["delay"] = "0s"
     badges = "".join(
         f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}'
-        f'<span>{x["val"]:.1f}% of collisions</span></div>' for k, x in enumerate(sevs))
-    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in sevs)
+        f'<span>{x["val"]:.1f}% of collisions</span></div>' for k, x in enumerate(active))
+    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in active)
     sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
                      for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
     rows = "".join(
-        f'<div class="sev" style="--bc:{x["color"]};--dl:{x["delay"]}"><div class="top">'
-        f'<span class="nm"><i></i>{x["label"]}</span><span class="pc cnt dec" style="--tw:{x["w"]};--tt:{x["t"]}"></span>'
+        f'<div class="sev{" off" if only is not None and x["code"] != only else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}">'
+        f'<div class="top"><span class="nm"><i></i>{x["label"]}</span>'
+        f'<span class="pc cnt dec" style="--tw:{x["w"]};--tt:{x["t"]}"></span>'
         f'</div><div class="ds">{x["plain"]}</div>'
         f'<div class="track"><div class="fill" style="--w:{min(x["val"], 100):.1f}%;--d:.3s;background:{x["color"]}"></div></div></div>'
         for x in sevs)
     st.markdown(
-        '<div class="scene">'
+        f'<div class="scene{" once" if only is not None else ""}">'
         f'<div class="scene-head"><span class="big"><span class="cnt" style="--tw:{big_n}"></span>{big_unit}</span>'
         '<span class="txt">real collisions analysed. Every one ends as Slight, Serious or Fatal.</span></div>'
         f'<div class="stage">{SCENERY}<div class="layer">{sparks}'
-        '<div class="veh a" style="--c:#2E9BD6"><div class="car"><div class="cab"></div><div class="body"></div>'
+        '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
         '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div></div>'
         f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
-        f'<div class="sev-row">{rows}</div></div>', unsafe_allow_html=True)
+        f'<div class="sev-row">{rows}</div>'
+        '<div class="scene-foot">CLICK AND HOLD THE SCENE TO FREEZE THE FRAME</div></div>', unsafe_allow_html=True)
 
 
-def section(title, sub=None):
-    st.markdown(f"### {title}")
+def section(title, sub=None, n=None):
+    tag = f'<span class="n">{n}</span>' if n else '<span class="n">■</span>'
+    st.markdown(f'<div class="sect">{tag}<h3>{html.escape(title)}</h3></div>', unsafe_allow_html=True)
     if sub:
         st.caption(sub)
 
@@ -643,18 +646,24 @@ def keyed(key):
         return st.container()
 
 
+def pick_one(label, options, key, default):
+    """Clickable single choice: segmented control on new Streamlit, radio buttons on older versions."""
+    if hasattr(st, "segmented_control"):
+        v = st.segmented_control(label, options, default=default, key=key, label_visibility="collapsed")
+        return v or default
+    return st.radio(label, options, index=options.index(default), horizontal=True, key=key,
+                    label_visibility="collapsed")
+
+
 LOGO_SVG = (
     "<svg xmlns='http://www.w3.org/2000/svg' width='190' height='40' viewBox='0 0 190 40'>"
-    "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
-    "<stop offset='0' stop-color='#2E9BD6'/><stop offset='1' stop-color='#22B07D'/></linearGradient></defs>"
-    "<rect x='2' y='2' width='36' height='36' rx='10' fill='url(#g)'/>"
-    "<rect x='13' y='8' width='14' height='24' rx='5' fill='#0F172A' fill-opacity='.85'/>"
-    "<circle cx='20' cy='14' r='3' fill='#EF4444'/><circle cx='20' cy='20' r='3' fill='#F59E0B'/>"
-    "<circle cx='20' cy='26' r='3' fill='#22B07D'/>"
-    "<text x='48' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
-    "fill='#7B8798'>Accident</text>"
-    "<text x='127' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
-    "fill='#2E9BD6'>IQ</text></svg>"
+    "<rect x='2' y='2' width='36' height='36' rx='6' fill='#0B1220' stroke='#F2A900' stroke-width='2'/>"
+    "<path d='M20 8 L33 31 H7 Z' fill='#F2A900'/>"
+    "<rect x='18.8' y='16' width='2.4' height='8' fill='#0B1220'/><circle cx='20' cy='27.2' r='1.6' fill='#0B1220'/>"
+    "<text x='48' y='27' font-family='Barlow Condensed,Arial Narrow,Arial,sans-serif' font-size='22' font-weight='800' "
+    "fill='#7B8798' letter-spacing='1'>ACCIDENT</text>"
+    "<text x='134' y='27' font-family='Barlow Condensed,Arial Narrow,Arial,sans-serif' font-size='22' font-weight='800' "
+    "fill='#F2A900' letter-spacing='1'>IQ</text></svg>"
 )
 
 
@@ -679,6 +688,11 @@ FILE_PRED = "STATS19_Streamlit_Test_Predictions.csv"
 FILE_RES = "STATS19_v6_All_Results.csv"
 FILE_BAL = "STATS19_Balancing_Summary.csv"
 FILE_IMP = "STATS19_Feature_Importance.csv"
+FILE_CI = "STATS19_Final_Bootstrap_CI.csv"            # optional extras exported by the notebook (Cell D / section 14)
+FILE_PC = "STATS19_Final_Per_Class.csv"
+FILE_FLOOR = "STATS19_Final_Model_Floors.csv"
+FILE_GAP = "STATS19_CV_vs_Test_Gap.csv"
+FILE_FS = "STATS19_Feature_Selection.csv"
 MODEL_FILE, SETTINGS_FILE = "STATS19_Best_Model.joblib", "STATS19_Streamlit_Model_Settings.json"
 
 
@@ -711,7 +725,8 @@ def read_json(name, folder, stamp):
 
 
 REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
-OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP)]
+OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("ci", FILE_CI), ("pc", FILE_PC), ("floor", FILE_FLOOR),
+            ("gap", FILE_GAP), ("fs", FILE_FS)]
 ALL_FILES = REQUIRED + OPTIONAL
 
 first_load = "data_loaded" not in st.session_state
@@ -811,6 +826,7 @@ BASE_F1 = (2 * SHARE_SLIGHT / (1 + SHARE_SLIGHT)) / 3
 BASE_RECALL = 1 / 3
 YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") else SETTINGS.get("years", ["?", "?"])
 
+
 def score_bars(classes, proba, base, top):
     """Animated horizontal bars: the bar grows from 0; the thin mark shows how common the level is in the data."""
     rows = []
@@ -823,8 +839,6 @@ def score_bars(classes, proba, base, top):
             f'<div class="mark" style="left:{base[c] * 100:.1f}%" title="How common this level is in the data"></div>'
             f'</div></div>')
     st.markdown('<div class="bars">' + "".join(rows) + "</div>", unsafe_allow_html=True)
-
-
 
 
 # ================================================================= predict severity + future scenario
@@ -942,7 +956,6 @@ def feature_widgets(prefix, cols, settings, skip=()):
     binary = set(settings.get("binary_features", []))
     vals = {}
     todo = [f for f in cols if f not in TIME_FEATS and f not in skip]
-    placed = set()
     groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
     groups.append(("Other details", [f for f in todo if all(f not in fs for _, fs in GROUPS)]))
     for gi, (title, feats) in enumerate(groups):
@@ -988,7 +1001,7 @@ def uses_caption(cols):
     st.caption("The model uses " + str(len(cols)) + " details: " + ", ".join(fname(c) for c in cols) + ".")
 
 
-# ================================================================= pages (4 only: Overview, Explore, Predict, Model)
+# ================================================================= pages
 def header(title, sub):
     st.markdown(f"## {title}")
     st.caption(sub)
@@ -1029,7 +1042,7 @@ def uk_map(df, mode="Points", height=480):
     center, zoom = map_view(d)
     if mode == "Heat map":
         kw = dict(lat="latitude", lon="longitude", radius=9, center=center, zoom=zoom,
-                  color_continuous_scale=[[0, "rgba(46,155,214,0)"], [0.4, CYAN], [0.75, ORANGE], [1, RED]])
+                  color_continuous_scale=[[0, "rgba(242,169,0,0)"], [0.4, ACCENT], [0.75, ORANGE], [1, RED]])
         fn = getattr(px, "density_map", None)
         fig = (fn(d, map_style="carto-positron", **kw) if fn else px.density_mapbox(d, mapbox_style="carto-positron", **kw))
         fig.update_coloraxes(showscale=False)
@@ -1049,12 +1062,29 @@ def uk_map(df, mode="Points", height=480):
                f"Heat map of {len(d):,} collisions: warmer colour = more collisions.")
 
 
+SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
+
+
 def overview():
     with keyed("page_overview"):
         hero("The data", "What the collision data shows",
-             "A quick look at the collision data. Use the map switches to see where collisions happen; "
-             "the other pages let you filter, predict and check the model.")
-        crash_scene(acc)
+             "Where, when and in what conditions collisions turn Fatal or Serious. Built to support road-safety "
+             "decisions by agencies such as MIROS and JPJ.",
+             chips=["DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", "SDG 3.6 · halve road deaths and injuries",
+                    "SDG 11.2 · safe transport for all"])
+
+        st.session_state.setdefault("scene_n", 0)
+        c1, c2 = st.columns([4, 1])
+        with c1:
+            choice = pick_one("Replay a collision of severity", ["All three", "Slight", "Serious", "Fatal"],
+                              "scene_pick", "All three")
+        if c2.button("↻ Replay collision", key="scene_replay"):
+            st.session_state["scene_n"] += 1
+        st.caption("Click a severity to replay that collision once, or choose All three to loop them. "
+                   "Click and hold the scene to freeze the frame.")
+        with keyed(f"scene_{st.session_state['scene_n']}_{choice.replace(' ', '')}"):
+            crash_scene(acc, SEV_CODE.get(choice))
+
         sev_fs = (acc["Severity"] <= 2).mean()
         wx = risk_table(acc, "weather_conditions_label") if has("weather_conditions") else pd.DataFrame()
         k1, k2, k3, k4 = st.columns(4)
@@ -1065,6 +1095,18 @@ def overview():
             k4.metric("Highest-risk weather", str(wx.index[0]),
                       f"{pct(wx.iloc[0]['risk'])} Fatal or Serious", delta_color="off",
                       help=f"Weather types with at least 100 collisions. Overall: {pct(sev_fs)}.")
+
+        section("Why this study matters", "Evidence that turns collision records into road-safety action")
+        a, b, c = st.columns(3)
+        glass(a, "🔬", "MIROS · research",
+              "Shows which conditions are most strongly linked to Fatal or Serious collisions, to guide evidence-based "
+              "safety studies and interventions.")
+        glass(b, "🚔", "JPJ · enforcement",
+              "Shows where and when severe collisions concentrate, so enforcement and licensing campaigns go where "
+              "they matter most.")
+        glass(c, "🚑", "Society · lives saved",
+              "Directs resources and emergency response to cut deaths and injuries, supporting SDG 3.6 and SDG 11.2. "
+              "See the Policy page for the details.")
 
         section("Where do collisions happen?")
         m1, m2 = st.columns([3, 2])
@@ -1146,6 +1188,12 @@ def explorer():
         right.markdown("**Collisions by hour**")
         show(style(px.area(hr, x="Hour", y="Collisions", color_discrete_sequence=[CYAN])
                    .update_xaxes(title="Hour (0 = midnight)"), 320), right)
+
+        keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
+                            "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
+                            "latitude", "longitude") if c in f.columns]
+        st.download_button("⬇ Download the matching collisions (CSV)", f[keep].to_csv(index=False).encode("utf-8"),
+                           "accidentiq_filtered_collisions.csv", "text/csv")
 
 
 # ---------------------------------------------------------------- model switcher (Predict page)
@@ -1246,6 +1294,7 @@ def predict_tab(pipe, settings, cols, model_name=None):
         st.caption("Bar = the model's score. Thin mark = how common that level is in the data. These are scores, not "
                    f"real-world chances. Fatal is the hardest level: only {pct(model_stats(model_name or best_model)['Fatal_precision'])} of the model's "
                    "Fatal alerts were real on the test data.")
+        callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
 
 def scenario_figure(x, y, base, title, xtitle, xticks=None):
@@ -1299,7 +1348,7 @@ def predictor():
     with keyed("page_predict"):
         hero("New accident", "Predict the severity of a new accident",
              "Describe an accident: where, when, the weather and the road. The best model, trained on thousands of "
-             "past accidents, shows which severity level the details point to.")
+             "past accidents, shows which severity level the details point to and a suggested response.")
         loaded = load_for_page()
         if loaded is None:
             return
@@ -1314,6 +1363,314 @@ def predictor():
         with st.expander("What the model uses"):
             st.write(", ".join(fname(c) for c in cols) + ".")
         st.caption(f"Model used: {chosen} with {method_of(chosen)}." + ("" if chosen != best_model else " This is the best model."))
+
+
+# ---------------------------------------------------------------- policy (turns the data into decisions)
+BLOCKS = [("Night 00-05", 0, 5), ("Morning 06-09", 6, 9), ("Midday 10-15", 10, 15), ("Evening 16-19", 16, 19),
+          ("Late 20-23", 20, 23)]
+
+
+def block_of(h):
+    for name, a, b in BLOCKS:
+        if a <= h <= b:
+            return name
+    return BLOCKS[0][0]
+
+
+def factor_masks(d):
+    """Yes/no risk factors that can be built from the columns that exist in the data."""
+    m = {}
+
+    def add(name, col, fn):
+        if col in d.columns:
+            m[name] = fn(d[col]).fillna(False).astype(bool)
+
+    add("Motorcycle involved", "n_motorcycles", lambda s: s.fillna(0) > 0)
+    add("Pedal cycle involved", "n_pedal_cycles", lambda s: s.fillna(0) > 0)
+    add("Pedestrian involved", "pedestrian_involved", lambda s: s.fillna(0) > 0)
+    add("Goods vehicle involved", "n_goods_vehicles", lambda s: s.fillna(0) > 0)
+    add("Bus or coach involved", "n_bus_coach", lambda s: s.fillna(0) > 0)
+    add("Darkness", "light_conditions", lambda s: s.isin([4, 5, 6, 7]))
+    add("Speed limit 60 mph or more", "speed_limit", lambda s: s >= 60)
+    add("Rural road", "urban_or_rural_area", lambda s: s == 2)
+    add("Wet, snow, ice or flood", "road_surface_conditions", lambda s: s.isin([2, 3, 4, 5]))
+    add("Rain, snow or fog", "weather_conditions", lambda s: s.isin([2, 3, 5, 6, 7]))
+    add("Weekend", "Weekend", lambda s: s == 1)
+    add("Night (22:00 to 05:59)", "Hour", lambda s: (s >= 22) | (s < 6))
+    add("Young driver (under 25)", "youngest_driver_age", lambda s: s.between(16, 24))
+    add("Older driver (70 or more)", "oldest_driver_age", lambda s: s.between(70, 110))
+    return m
+
+
+def factor_table(d):
+    """For every factor: how much more often collisions with it end Fatal or Serious than collisions without it."""
+    hs = d["Severity"] <= 2
+    total_fs = int(hs.sum())
+    rows = []
+    for name, m in factor_masks(d).items():
+        n1 = int(m.sum())
+        n0 = len(d) - n1
+        if n1 < 50 or n0 < 50:
+            continue
+        r1, r0 = float(hs[m].mean()), float(hs[~m].mean())
+        rows.append({"Factor": name, "Collisions": n1, "Rate": r1, "Others": r0,
+                     "Relative": r1 / r0 if r0 > 0 else np.nan,
+                     "Fatal": float((d.loc[m, "Severity"] == 1).mean()),
+                     "Share": float(hs[m].sum() / total_fs) if total_fs else np.nan})
+    return pd.DataFrame(rows).sort_values("Relative", ascending=False) if rows else pd.DataFrame()
+
+
+def hotspot_table(d, min_n):
+    """Police force areas ranked by where Fatal + Serious collisions are most frequent and most likely."""
+    x = d[d["police_force_label"] != "Unknown"]
+    g = x.groupby("police_force_label").agg(Collisions=("Severity", "size"),
+                                            FatalSerious=("Severity", lambda s: int((s <= 2).sum())),
+                                            Fatal=("Severity", lambda s: int((s == 1).sum())))
+    g = g[g["Collisions"] >= min_n].copy()
+    if g.empty:
+        return g
+    g["Rate"] = g["FatalSerious"] / g["Collisions"]
+    g["Priority"] = (g["Rate"].rank(pct=True) + g["FatalSerious"].rank(pct=True)) / 2
+    g.index.name = "Police force area"
+    return g.sort_values("Priority", ascending=False)
+
+
+def time_window_tables(d):
+    x = d.assign(Block=d["Hour"].map(block_of))
+    order = [b[0] for b in BLOCKS]
+    n_fs = (x[x["Severity"] <= 2].groupby(["Weekday", "Block"]).size().unstack(fill_value=0)
+            .reindex(index=DAYS, columns=order, fill_value=0))
+    rate = (x.groupby(["Weekday", "Block"])["Severity"].apply(lambda s: (s <= 2).mean()).unstack()
+            .reindex(index=DAYS, columns=order))
+    return n_fs, rate
+
+
+def _ci_text():
+    """' (95% interval for Fatal caught: a-b)' when the bootstrap file is available, else an empty string."""
+    ci = data.get("ci")
+    if ci is None or not (ci["Metric"] == "fatal_recall").any():
+        return ""
+    r = ci[ci["Metric"] == "fatal_recall"].iloc[0]
+    return f" (95% interval for Fatal caught: {r['95% CI low']:.0%} to {r['95% CI high']:.0%})"
+
+
+def trend_table(d):
+    """Yearly share of Fatal+Serious and of Fatal collisions (shares, because the data is a random sample)."""
+    if "Year" not in d.columns:
+        return None
+    t = d.groupby("Year").agg(Collisions=("Severity", "size"), FS=("Severity", lambda s: float((s <= 2).mean())),
+                              Fatal=("Severity", lambda s: float((s == 1).mean()))).reset_index()
+    return t if len(t) >= 4 else None
+
+
+def trend_change(t):
+    """Change in the Fatal+Serious share between the first and last three years (percentage points)."""
+    a, b = t.head(3)["FS"].mean(), t.tail(3)["FS"].mean()
+    return a, b, (b - a) * 100
+
+
+def build_brief(hot, n_fs, fac):
+    lines = [f"ACCIDENTIQ POLICY BRIEF  |  DfT STATS19, {YEARS[0]}-{YEARS[1]}, {len(acc):,} collisions",
+             "",
+             f"1. OVERALL: {pct((acc['Severity'] <= 2).mean())} of collisions were Fatal or Serious "
+             f"({(acc['Severity'] == 1).mean():.1%} Fatal)."]
+    if len(hot):
+        top3 = ", ".join(hot.index[:3])
+        lines.append(f"2. WHERE: highest-priority police force areas are {top3} "
+                     f"(combined weight of Fatal+Serious volume and rate).")
+    if n_fs.values.size:
+        st_ = n_fs.stack()
+        day, blk = st_.idxmax()
+        lines.append(f"3. WHEN: the busiest window for Fatal+Serious collisions is {day} {blk} "
+                     f"({int(st_.max()):,} collisions in the sample).")
+    if len(fac):
+        top_f = fac.head(3)
+        lines.append("4. WHAT: collisions are most likely to end Fatal or Serious when these are involved: "
+                     + "; ".join(f"{r.Factor} ({r.Relative:.1f}x as likely as without)" for r in top_f.itertuples()) + ".")
+    tt = trend_table(acc)
+    if tt is not None:
+        a, b, ch = trend_change(tt)
+        lines.append(f"5. TREND: the Fatal+Serious share of collisions went from {a:.1%} (first three years) to {b:.1%} "
+                     f"(last three years), {ch:+.1f} pts. This is a share of recorded collisions in a random sample, "
+                     "not a count of deaths.")
+    lines += ["",
+              "SUGGESTED USE (evidence-informed, for discussion):",
+              "- JPJ: consider focusing enforcement and awareness campaigns on the areas and time windows above.",
+              "- MIROS: consider prioritising studies and interventions around the factors with the highest relative risk.",
+              "- Emergency services: use the Predict page as decision support to prepare the response level.",
+              "",
+              f"MODEL: {best_model} ({best_method}) catches {pct(pb['Fatal_recall'])} of Fatal collisions on unseen data "
+              f"with a balanced F1 of {pct(pb['Macro_F1'])}" + _ci_text() + ". Only a small share of its Fatal alerts are "
+              f"real ({pct(pb['Fatal_precision'])}), so use it to prioritise, not to decide alone.",
+              "",
+              "LIMITATION: data are from Great Britain. Malaysian roads differ (e.g. motorcycle share, speed zones, "
+              "junction design). Re-run the same pipeline on local MIROS/PDRM data before drawing local conclusions."]
+    return "\n".join(lines)
+
+
+def policy_page():
+    with keyed("page_policy"):
+        hero("Policy", "From accident data to road-safety action",
+             "Where to act first, when to deploy resources, which factors drive severity, and how far a targeted "
+             "intervention would move the world toward halving road deaths.",
+             chips=["For MIROS", "For JPJ", "SDG 3.6", "SDG 11.2"])
+
+        section("Purpose", "Why the model matters beyond accuracy", n="00")
+        a, b, c = st.columns(3)
+        insight(a, "SDG 3 · Target 3.6", "3.6", "Halve the global number of road traffic deaths and injuries.")
+        insight(b, "SDG 11 · Target 11.2", "11.2", "Safe and sustainable transport access for all.")
+        insight(c, "Users", "MIROS · JPJ",
+                "MIROS gets evidence for studies; JPJ gets guidance for enforcement and where to send resources.")
+        callout("<b>Data caveat:</b> the model and every number below come from UK STATS19 records. They show the "
+                "method, not Malaysian results. Run the same pipeline on MIROS or PDRM collision data before using "
+                "the findings for local policy.", warn=True)
+
+        # ---- 01 where
+        section("Where to act first", "Police force areas ranked by Fatal + Serious volume and rate", n="01")
+        hot = pd.DataFrame()
+        if has("police_force"):
+            c1, c2 = st.columns([1, 1])
+            min_n = c1.slider("Minimum collisions per area", 20, 1000, 100, step=10,
+                              help="Areas with fewer collisions are left out so one bad week does not rank an area first.")
+            rank_by = c2.radio("Rank by", ["Priority score", "Fatal + Serious rate", "Fatal + Serious count"],
+                               horizontal=True)
+            hot = hotspot_table(acc, min_n)
+            if hot.empty:
+                st.info("No area has that many collisions. Lower the minimum.")
+            else:
+                key = {"Priority score": "Priority", "Fatal + Serious rate": "Rate",
+                       "Fatal + Serious count": "FatalSerious"}[rank_by]
+                top = hot.sort_values(key, ascending=False).head(10)
+                l, r = st.columns([3, 2])
+                fig = px.bar(top.iloc[::-1].reset_index(), x=key, y="Police force area", orientation="h",
+                             color_discrete_sequence=[ACCENT])
+                fig.update_yaxes(title=None).update_xaxes(title=None)
+                if key == "Rate":
+                    fig.update_xaxes(tickformat=".0%")
+                show(style(fig, 380), l)
+                with r:
+                    shown = top.rename(columns={"FatalSerious": "Fatal+Serious", "Rate": "F+S rate",
+                                                "Priority": "Priority"})
+                    html_table(shown[["Collisions", "Fatal+Serious", "Fatal", "F+S rate", "Priority"]],
+                               {"Collisions": "{:,.0f}", "Fatal+Serious": "{:,.0f}", "Fatal": "{:,.0f}",
+                                "F+S rate": "{:.1%}", "Priority": "{:.2f}"})
+                st.caption("Priority score = average of the area's rank on volume (how many Fatal+Serious) and on rate "
+                           "(how likely a collision is Fatal or Serious). It is a screening aid, not a verdict.")
+                st.download_button("⬇ Download the area ranking (CSV)", hot.reset_index().to_csv(index=False).encode("utf-8"),
+                                   "accidentiq_area_ranking.csv", "text/csv")
+        else:
+            st.info("The data has no police force column, so area ranking is not available.")
+
+        # ---- 02 when
+        section("When to deploy", "Weekday and time of day", n="02")
+        n_fs, rate = time_window_tables(acc)
+        view = st.radio("Show", ["Fatal + Serious collisions (workload)", "Share Fatal or Serious (risk)"], horizontal=True)
+        if view.startswith("Fatal"):
+            fig = px.imshow(n_fs, text_auto=",d", aspect="auto", color_continuous_scale=HEAT_SCALE,
+                            labels=dict(x="", y="", color="Collisions"))
+        else:
+            fig = px.imshow(rate, text_auto=".0%", aspect="auto", color_continuous_scale=HEAT_SCALE,
+                            labels=dict(x="", y="", color="Share"))
+        fig.update_coloraxes(showscale=False)
+        show(style(fig, 340))
+        st_ = n_fs.stack()
+        rs_ = rate.stack()
+        callout(f"Busiest window for Fatal+Serious collisions: <b>{st_.idxmax()[0]} {st_.idxmax()[1]}</b> "
+                f"({int(st_.max()):,} in the sample). Highest chance a collision is Fatal or Serious: "
+                f"<b>{rs_.idxmax()[0]} {rs_.idxmax()[1]}</b> ({pct(rs_.max())}). Volume tells you where the workload is; "
+                "rate tells you where each collision is most dangerous.")
+
+        # ---- 03 factors
+        section("What makes collisions severe", "How much more often a collision ends Fatal or Serious when the factor is present",
+                n="03")
+        fac = factor_table(acc)
+        if fac.empty:
+            st.info("None of the factor columns are in the data.")
+        else:
+            base_rate = float((acc["Severity"] <= 2).mean())
+            fig = px.bar(fac.iloc[::-1], x="Relative", y="Factor", orientation="h", color_discrete_sequence=[ORANGE],
+                         hover_data={"Relative": ":.2f", "Collisions": ":,", "Rate": ":.1%", "Others": ":.1%"})
+            fig.add_vline(x=1, line_dash="dash", line_color="#8892a6", annotation_text="Same as without",
+                          annotation_position="top")
+            fig.update_xaxes(title="Times as likely to be Fatal or Serious").update_yaxes(title=None)
+            show(style(fig, 90 + 34 * len(fac)))
+            t = fac.rename(columns={"Rate": "With factor", "Others": "Without", "Relative": "Times as likely",
+                                    "Fatal": "Fatal share", "Share": "Share of all F+S"}).set_index("Factor")
+            html_table(t[["Collisions", "With factor", "Without", "Times as likely", "Fatal share", "Share of all F+S"]],
+                       {"Collisions": "{:,.0f}", "Times as likely": "{:.2f}x", "*": "{:.1%}"})
+            st.caption(f"Overall, {pct(base_rate)} of collisions are Fatal or Serious. 'Share of all F+S' = how much of the "
+                       "Fatal+Serious total involves the factor. Factors overlap and this shows association, not cause.")
+
+        # ---- 04 trend over time
+        tt = trend_table(acc)
+        if tt is not None:
+            section("Progress over time", "Is the share of severe collisions moving in the right direction?", n="04")
+            a, b, ch = trend_change(tt)
+            l, r = st.columns(2)
+            f1_ = px.line(tt, x="Year", y="FS", markers=True, color_discrete_sequence=[ORANGE], title="Fatal or Serious share")
+            f1_.update_yaxes(tickformat=".0%", title=None, rangemode="tozero").update_xaxes(title=None, dtick=2)
+            show(style(f1_, 300), l)
+            f2_ = px.line(tt, x="Year", y="Fatal", markers=True, color_discrete_sequence=[RED], title="Fatal share")
+            f2_.update_yaxes(tickformat=".1%", title=None, rangemode="tozero").update_xaxes(title=None, dtick=2)
+            show(style(f2_, 300), r)
+            callout(f"First three years: <b>{a:.1%}</b> Fatal or Serious. Last three years: <b>{b:.1%}</b> "
+                    f"(<b>{ch:+.1f} pts</b>). This tracks the <i>share</i> of recorded collisions that are severe in a random "
+                    "sample, so it is a direction check, not a count of deaths. Target 3.6 is about total deaths and injuries, "
+                    "which also depend on how many collisions happen.", warn=ch >= 0)
+
+        # ---- 05 response capacity trade-off
+        fl = data.get("floor")
+        if fl is not None and len(fl):
+            section("Response capacity trade-off", "How many severe collisions the model flags, versus false alarms", n="05")
+            floors = sorted(fl["Accuracy floor"].astype(float).unique())
+            target_floor = float(SETTINGS.get("decision_rule", {}).get("accuracy_floor", floors[len(floors) // 2]))
+            dflt = min(floors, key=lambda v: abs(v - target_floor))
+            pick_f = st.select_slider("Accuracy the model must keep", options=floors, value=dflt,
+                                      format_func=lambda v: f"{v:.0%}")
+            row = fl[fl["Accuracy floor"].astype(float) == pick_f].iloc[0]
+            q1, q2, q3 = st.columns(3)
+            q1.metric("Fatal caught", pct(row["OOF Fatal recall"]))
+            q2.metric("Serious caught", pct(row["OOF Serious recall"]))
+            q3.metric("Predictions that are wrong", pct(1 - row["OOF accuracy"]))
+            st.caption("Measured on training data the model did not see while learning (out-of-fold). A lower floor catches "
+                       "more severe collisions but sends more false alerts, so choose it by how much emergency capacity "
+                       "can be held in reserve. The Model page shows the same trade-off as a chart.")
+
+        # ---- 06 target 3.6 calculator
+        section("Target 3.6 scenario", "How far could one targeted intervention go toward halving deaths?", n="06")
+        masks = factor_masks(acc)
+        p1, p2 = st.columns(2)
+        target = p1.selectbox("Target group", ["All collisions"] + list(masks))
+        cut = p2.slider("Reduction in Fatal and Serious collisions in this group", 0, 100, 25, format="%d%%")
+        mask = pd.Series(True, index=acc.index) if target == "All collisions" else masks[target]
+        tot_fs, tot_fat = int((acc["Severity"] <= 2).sum()), int((acc["Severity"] == 1).sum())
+        grp_fs = int(((acc["Severity"] <= 2) & mask).sum())
+        grp_fat = int(((acc["Severity"] == 1) & mask).sum())
+        av_fs, av_fat = grp_fs * cut / 100, grp_fat * cut / 100
+        s1, s2, s3 = st.columns(3)
+        s1.metric("Fatal + Serious avoided", f"{av_fs:,.0f}", f"{av_fs / tot_fs:.1%} of all" if tot_fs else None,
+                  delta_color="off")
+        s2.metric("Fatal avoided", f"{av_fat:,.0f}", f"{av_fat / tot_fat:.1%} of all" if tot_fat else None,
+                  delta_color="off")
+        goal = 0.5 * tot_fat
+        prog = min(av_fat / goal, 1.0) if goal else 0.0
+        s3.metric("Progress to halving Fatal", f"{prog:.0%}", help="Target 3.6 asks for 50% fewer deaths.")
+        st.progress(prog, text=f"{av_fat:,.0f} of {goal:,.0f} Fatal collisions that must be avoided to halve them in this sample")
+        if grp_fat > 0 and goal:
+            need = goal / grp_fat
+            if need > 1:
+                st.caption(f"Even removing every Fatal collision in this group ({grp_fat:,}) would not reach half of all "
+                           "Fatal collisions, so this group alone cannot deliver the target. A package of measures is needed.")
+            else:
+                st.caption(f"To halve Fatal collisions using this group alone, Fatal collisions in it would have to fall by "
+                           f"{need:.0%}.")
+        st.caption("This is simple arithmetic on the sample, not a causal estimate of what an intervention would achieve.")
+
+        # ---- 05 brief
+        section("Policy brief", "Auto-written from the numbers above, ready to copy or download", n="07")
+        brief = build_brief(hot, n_fs, fac)
+        st.markdown(f'<div class="brief">{html.escape(brief)}</div>', unsafe_allow_html=True)
+        st.download_button("⬇ Download the brief (TXT)", brief.encode("utf-8"), "accidentiq_policy_brief.txt", "text/plain")
 
 
 # ---------------------------------------------------------------- model (test results + how it was built)
@@ -1418,14 +1775,126 @@ def build_tab():
                    .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 320))
         st.caption("This shows what the model uses, not what causes a severe collision.")
 
+    fs_ = data.get("fs")
+    if fs_ is not None and {"Feature", "RF_Importance", "Selected"} <= set(fs_.columns):
+        with st.expander("How the predictors were chosen (feature selection)"):
+            d = fs_.sort_values("RF_Importance", ascending=False).head(15).iloc[::-1].copy()
+            d["Name"] = d["Feature"].map(fname)
+            d["Kept"] = d["Selected"].map({True: "Kept", False: "Dropped", "True": "Kept", "False": "Dropped"}).fillna("Dropped")
+            fig = px.bar(d, x="RF_Importance", y="Name", color="Kept", orientation="h",
+                         color_discrete_map={"Kept": ACCENT, "Dropped": GREY})
+            fig.update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None)
+            show(style(fig, 420))
+            st.caption(f"{int(fs_['Selected'].astype(str).eq('True').sum())} of {len(fs_)} candidate details were kept, "
+                       "by combining a Random Forest ranking with recursive feature elimination (training data only).")
+
+
+CI_LABEL = {"accuracy": "Accuracy", "f1_macro": "Balanced score (F1)", "recall_macro": "Catch rate (recall)",
+            "fatal_recall": "Fatal caught", "serious_recall": "Serious caught", "mcc": "MCC"}
+
+
+def reliability_tab():
+    """How much can the headline scores be trusted: intervals, per-level results, trade-off, over-fitting, balancing."""
+    st.caption("A single test score is one draw. This tab shows how far each score could move, what the decision rule "
+               "trades away, and whether balancing the classes really helped.")
+    ci, pc, fl, gap = data.get("ci"), data.get("pc"), data.get("floor"), data.get("gap")
+
+    if ci is not None and len(ci):
+        d = ci.copy()
+        d["Label"] = d["Metric"].map(CI_LABEL).fillna(d["Metric"])
+        d = d.iloc[::-1]
+        fig = go.Figure(go.Scatter(
+            x=d["Test value"], y=d["Label"], mode="markers", marker=dict(size=11, color=ACCENT, line=dict(width=1, color="#111")),
+            error_x=dict(type="data", symmetric=False, array=(d["95% CI high"] - d["Test value"]).tolist(),
+                         arrayminus=(d["Test value"] - d["95% CI low"]).tolist(), color=GREY, thickness=2.5, width=8),
+            hovertemplate="%{y}: %{x:.1%}<extra></extra>"))
+        fig.update_xaxes(tickformat=".0%", rangemode="tozero", title=None).update_yaxes(title=None)
+        fig.update_layout(title="Test score and its 95% interval", showlegend=False)
+        l, r = st.columns([3, 2])
+        show(style(fig, 330), l)
+        with r:
+            def fmtv(m, v):
+                return f"{v:.3f}" if m == "mcc" else f"{v:.1%}"
+            t = pd.DataFrame({"Test": [fmtv(m, v) for m, v in zip(d["Metric"], d["Test value"])],
+                              "Low": [fmtv(m, v) for m, v in zip(d["Metric"], d["95% CI low"])],
+                              "High": [fmtv(m, v) for m, v in zip(d["Metric"], d["95% CI high"])]}, index=d["Label"].values)
+            t.index.name = "Score"
+            html_table(t.iloc[::-1])
+        n_fatal = int(pc.loc[pc["Class"] == "Fatal", "Support"].iloc[0]) if pc is not None and (pc["Class"] == "Fatal").any() else None
+        st.caption("The bar shows the range the score would likely stay in if the test were repeated on similar collisions "
+                   "(bootstrap, model not refitted). "
+                   + (f"Fatal is the widest because only {n_fatal:,} Fatal collisions were in the test set." if n_fatal else
+                      "Fatal is the widest because Fatal collisions are rare."))
+
+    if pc is not None and len(pc):
+        section("Result for each severity level", "Final model on the unseen test set")
+        t = pc.set_index("Class")
+        t.index.name = "Severity"
+        html_table(t.rename(columns={"Recall": "Caught (recall)", "Support": "Real cases"}),
+                   {"Precision": "{:.1%}", "Caught (recall)": "{:.1%}", "F1": "{:.1%}", "ROC-AUC (OvR)": "{:.2f}",
+                    "Real cases": "{:,.0f}"})
+        st.caption("ROC-AUC (one vs rest) = how well the model ranks collisions of that level above the others "
+                   "(0.5 = guessing).")
+
+    if fl is not None and len(fl):
+        section("What the decision rule trades away", "Out-of-fold results at different accuracy floors")
+        f = fl.copy()
+        f["Floor"] = f["Accuracy floor"].astype(float).map(lambda v: f"{v:.0%}")
+        m = f.melt(id_vars="Floor", value_vars=["OOF accuracy", "OOF Fatal recall", "OOF Serious recall"],
+                   var_name="Score", value_name="Value")
+        m["Score"] = m["Score"].map({"OOF accuracy": "Accuracy", "OOF Fatal recall": "Fatal caught",
+                                     "OOF Serious recall": "Serious caught"})
+        show(style(px.bar(m, x="Floor", y="Value", color="Score", barmode="group",
+                          color_discrete_sequence=[GREY, RED, ORANGE]).update_yaxes(tickformat=".0%", title=None)
+                   .update_xaxes(title="Minimum overall accuracy the rule must keep"), 320))
+        st.caption("A lower floor lets the rule flag more collisions as Fatal or Serious, so more severe ones are caught "
+                   "but more alerts are false. The dashboard model uses the floor shown in the decision rule above.")
+
+    if gap is not None and len(gap):
+        section("Over-fitting check", "Cross-validation versus the unseen test set (default rule)")
+        g = gap.set_index("Model")
+        cols_ = [c for c in ("CV F1 (macro)", "Test F1 (macro, default rule)", "F1 gap (CV - test)") if c in g.columns]
+        html_table(g[cols_], {"F1 gap (CV - test)": "{:+.3f}", "*": "{:.1%}"})
+        st.caption("A gap close to 0 means the model did about as well on new collisions as on the data it was tuned on.")
+
+    section("Does balancing help?", f"{best_model}, five ways of handling the rare levels, unseen test set, tuned rule")
+    mm = T[T["Model"] == best_model].copy()
+    if len(mm):
+        long = mm.melt(id_vars="Method", value_vars=["Accuracy", "Macro_F1", "Fatal_recall"], var_name="Score", value_name="Value")
+        long["Score"] = long["Score"].map({"Accuracy": "Accuracy", "Macro_F1": "Balanced score (F1)", "Fatal_recall": "Fatal caught"})
+        show(style(px.bar(long, x="Method", y="Value", color="Score", barmode="group",
+                          color_discrete_sequence=[GREY, GREEN, RED]).update_yaxes(tickformat=".0%", title=None)
+                   .update_xaxes(title=None), 340))
+        st.caption("If the bars are similar, simpler balancing is enough: it matches resampling without adding or removing records.")
+    default_rows = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == best_model) & (res["Method"] == best_method)]
+    if len(default_rows):
+        dr_ = default_rows.iloc[0]
+        a, b, c = st.columns(3)
+        a.metric("Fatal caught: default rule", pct(dr_["Fatal_recall"]), f"{(pb['Fatal_recall'] - dr_['Fatal_recall']) * 100:+.0f} pts with tuned rule",
+                 delta_color="off")
+        b.metric("Balanced score: default rule", pct(dr_["Macro_F1"]), f"{(pb['Macro_F1'] - dr_['Macro_F1']) * 100:+.1f} pts with tuned rule",
+                 delta_color="off")
+        c.metric("Accuracy: default rule", pct(dr_["Accuracy"]), f"{(pb['Accuracy'] - dr_['Accuracy']) * 100:+.0f} pts with tuned rule",
+                 delta_color="off")
+        st.caption(f"What the tuned decision rule changed for {best_model} + {best_method} on the test set.")
+
+    if all(x is None for x in (ci, pc, fl, gap)):
+        callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in
+                (FILE_CI, FILE_PC, FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in section 14 "
+                "and Cell D) to see the confidence intervals, per-level results, accuracy-floor trade-off and over-fitting check.",
+                warn=True)
+
 
 def model_page():
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
-             "How well the final model works on collisions it has never seen, and how it was built.")
-        t1, t2 = st.tabs(["How accurate is it?", "How was it built?"])
+             "How well the final model works on collisions it has never seen, how far the scores can be trusted, "
+             "and how it was built.")
+        t1, t3, t2 = st.tabs(["How accurate is it?", "How sure are we?", "How was it built?"])
         with t1:
             test_tab()
+        with t3:
+            reliability_tab()
         with t2:
             build_tab()
         with st.expander("What do these words mean?"):
@@ -1439,12 +1908,13 @@ def model_page():
                 "- **Out-of-fold**: the model is checked on data left out while it learned, so the test is fair.")
 
 
-# ================================================================= navigation (4 pages only)
+# ================================================================= navigation (5 pages)
 brand_bar()
 PAGES = [
     st.Page(overview, title="Overview", icon="🏠", url_path="overview", default=True),
     st.Page(explorer, title="Explore", icon="🔎", url_path="explore"),
     st.Page(predictor, title="Predict", icon="🔮", url_path="predict"),
+    st.Page(policy_page, title="Policy", icon="🏛️", url_path="policy"),
     st.Page(model_page, title="Model", icon="🎯", url_path="model"),
 ]
 try:
@@ -1453,5 +1923,6 @@ except TypeError:  # Streamlit 1.36 - 1.45: menu goes to the sidebar (hamburger 
     nav = st.navigation(PAGES)
 nav.run()
 
-st.caption("Data: DfT road safety data (STATS19), Great Britain, random sample. Severity = Fatal, Serious or Slight as recorded by police.")
+st.caption("Data: DfT road safety data (STATS19), Great Britain, random sample. Severity = Fatal, Serious or Slight as recorded by police. "
+           "Decision support for road-safety work (MIROS, JPJ); supports SDG 3.6 and SDG 11.2.")
 data_settings()
