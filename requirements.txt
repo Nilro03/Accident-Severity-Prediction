@@ -1,9 +1,10 @@
-streamlit
+streamlit>=1.46
 pandas
 numpy
 plotly
 joblib
-statsmodels
 scikit-learn==1.7.2
 imbalanced-learn==0.14.0
 lightgbm==4.7.0
+# xgboost: use the version printed under "versions" in STATS19_Streamlit_Model_Settings.json
+xgboost
