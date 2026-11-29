@@ -1,28 +1,27 @@
 """
 AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition
 
-Run:  streamlit run app.py
-Needs Streamlit >= 1.46 for the real top menu (older versions fall back to the sidebar menu).
+Run:   streamlit run app.py          (Streamlit 1.36 or newer; 1.46+ recommended)
 
-Folder layout (everything the notebook exported goes in ONE folder, either  data/  next to app.py,
-the folder of app.py itself, or the folder named in the environment variable STATS19_DIR):
-    app.py
-    stats19_models.py             (written by notebook section 10: the saved model needs it)
-    requirements.txt
-    STATS19_Streamlit_Cleaned_150K.csv        } needed by every page
-    STATS19_Streamlit_Test_Predictions.csv    }   (Cell D re-exports the predictions of the FINAL model)
-    STATS19_v6_All_Results.csv                }   (written by Cell B)
-    STATS19_Balancing_Summary.csv             optional (Model Training page)
-    STATS19_Feature_Importance.csv            optional (Model Training page)
-    STATS19_Best_Model.joblib                 } needed by Predict Severity and Future Scenario
-    STATS19_Streamlit_Model_Settings.json     }   (both re-exported by Cell D)
+FOUR pages, chosen from the menu on the LEFT:
+    1. Overview            what the dashboard is, how to use it, the main findings
+    2. Explore Risk        pick an area and a time, then find the collisions on a map that zooms to your choice
+    3. Predict             describe a situation (today or a future date) and see the severity the model expects
+    4. Model Performance   how well the model did on unseen collisions, and how it was built
 
-The dashboard follows the FINAL model chosen at the end of the notebook (Cell D: XGBoost + its best balancing
-option + decision rule). Nothing about the model is hard-coded: name, balancing option, decision-rule weights and
-the list of predictors are read from the exported files, so re-running Cell D with another model just works.
+Files (everything the notebook exported goes in ONE folder: data/ next to app.py, the folder of app.py itself,
+or the folder named in the environment variable STATS19_DIR):
+    app.py, stats19_models.py (written by notebook section 10), .streamlit/config.toml (the theme)
+    STATS19_Streamlit_Cleaned_150K.csv        needed by Overview and Explore Risk
+    STATS19_Streamlit_Test_Predictions.csv    needed by Model Performance
+    STATS19_v6_All_Results.csv                needed by Model Performance
+    STATS19_Best_Model.joblib                 } needed by Predict
+    STATS19_Streamlit_Model_Settings.json     }
+    STATS19_Feature_Importance.csv            optional (Model Performance)
 
-THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings > Theme.
-The dashboard follows it automatically. Do NOT add a [theme] section to .streamlit/config.toml.
+THEME: the colours, fonts and sidebar come from .streamlit/config.toml, so the whole dashboard has one look.
+The extra CSS below only uses the current text colour and the accent colour, so it also works if a user switches
+Streamlit's own theme (top-right menu > Settings > Theme).
 """
 import html
 import inspect
@@ -30,11 +29,10 @@ import json
 import math
 import os
 import sys
-import time
 import warnings
-from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -45,8 +43,7 @@ import streamlit as st
 warnings.filterwarnings("ignore")
 
 # ================================================================= setup
-st.set_page_config(page_title="AccidentIQ - Collision Severity Prediction", page_icon="🚦", layout="wide",
-                   initial_sidebar_state="auto")
+st.set_page_config(page_title="AccidentIQ", page_icon="🚦", layout="wide", initial_sidebar_state="expanded")
 
 HERE = Path(__file__).parent
 
@@ -54,40 +51,32 @@ HERE = Path(__file__).parent
 SEV_LABEL = {1: "Fatal", 2: "Serious", 3: "Slight"}
 SEV_ORDER = list(SEV_LABEL.values())
 SEV_PLAIN = {1: "someone died", 2: "serious injury", 3: "slight injury"}
-SEV_SHORT = {1: "fatal", 2: "serious", 3: "slight"}
-# STATS19 day_of_week: 1 = Sunday ... 7 = Saturday
-DOW = {1: "Sun", 2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri", 7: "Sat"}
+DOW = {1: "Sun", 2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri", 7: "Sat"}       # STATS19: 1 = Sunday ... 7 = Saturday
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 RUSH_HOURS = [7, 8, 9, 16, 17, 18, 19]          # same rule as the notebook: 07:00-09:59 and 16:00-19:59
 
-# Mid-tone colours that stay readable on BOTH the light and the dark theme
-ACCENT, GREEN, ORANGE, RED, GREY, BLUE = "#2E9BD6", "#22B07D", "#F59E0B", "#EF4444", "#8A94A6", "#4F6BED"
-CYAN = ACCENT
-SEV_COLOR = {"Fatal": RED, "Serious": ORANGE, "Slight": GREEN}
-METHOD_COLOR = {"No balancing": GREY, "Class weights": ORANGE, "SMOTE (simple)": CYAN, "SMOTENC": BLUE,
-                "Borderline-SMOTE": GREEN}
-NEUTRAL = "rgba(128,128,128,.18)"       # tracks / land / grid: a translucent grey works on any background
-ACCENT_SCALE = [[0, "rgba(46,155,214,.10)"], [1, ACCENT]]                       # low = almost transparent
-HEAT_SCALE = [[0, "rgba(245,158,11,.08)"], [0.55, ORANGE], [1, RED]]
+# ONE palette for the whole dashboard. Blue = the dashboard / the model. Red, amber, teal = severity (always the same).
+ACCENT, GREY = "#1565C0", "#8A94A6"
+RED, AMBER, TEAL = "#D32F2F", "#F59E0B", "#2A9D8F"
+SEV_COLOR = {"Fatal": RED, "Serious": AMBER, "Slight": TEAL}
+METHOD_COLOR = {"No balancing": GREY, "Class weights": ACCENT, "SMOTE (simple)": "#7E57C2",
+                "SMOTENC": "#00ACC1", "Borderline-SMOTE": "#8D6E63"}
+NEUTRAL = "rgba(128,128,128,.18)"
+BLUE_SCALE = [[0, "rgba(21,101,192,.06)"], [1, ACCENT]]
+HEAT_SCALE = [[0, "rgba(245,158,11,.06)"], [0.55, AMBER], [1, RED]]
 
 MODEL_ORDER = ["Random Forest", "SVM", "LightGBM", "XGBoost"]
 CVS, TES = "CV (out-of-fold)", "Test"            # values of the "Set" column in STATS19_v6_All_Results.csv
 
-# Short plain-language explanations shown as "?" tooltips
 HELP = {
-    "recall": "Out of all REAL collisions of a severity level, the share the model correctly spotted. "
-              "Averaged over the three levels, so the rare Fatal level counts as much as the common Slight one.",
-    "f1": "One balanced score that combines 'how often an alert is right' (precision) and 'how many real cases "
-          "are caught' (recall). Averaged over the three levels. Higher is better.",
-    "auc": "How well the model ranks riskier collisions above safer ones. 0.5 = pure guessing, 1.0 = perfect.",
-    "acc": "Share of all predictions that were exactly right. It can look high simply because most collisions "
-           "are Slight.",
-    "within": "Share of predictions that were exactly right or only one severity level away "
-              "(e.g. said 'Serious', was 'Slight').",
-    "mcc": "Matthews correlation: one number for all three classes together. 0 = no better than guessing, 1 = perfect.",
+    "recall": "Out of all REAL collisions of a severity level, the share the model correctly spotted, averaged over "
+              "Fatal, Serious and Slight so the rare Fatal level counts as much as the common Slight one.",
+    "f1": "One balanced score that combines 'how often an alert is right' and 'how many real cases are caught'. "
+          "Averaged over the three levels. Higher is better.",
+    "acc": "Share of all predictions that were exactly right. It can look high simply because most collisions are Slight.",
+    "fatal": "Share of the real Fatal collisions in the test data that the model flagged as Fatal.",
 }
 
-# Friendly names for the model's predictors
 FEATURE_NAMES = {
     "number_of_vehicles": "Number of vehicles", "speed_limit": "Speed limit", "Hour": "Hour of day",
     "Day": "Day of month", "Month": "Month", "n_motorcycles": "Motorcycles involved",
@@ -144,273 +133,201 @@ CODE_LABELS = {
 }
 
 
+def _fallback_label(col, v):
+    return f"{FEATURE_NAMES.get(col, col)} code {int(v)}" if col == "police_force" else f"Code {int(v)}"
+
+
 def code_label(col, v):
-    """Plain-language label of a STATS19 code ('Unknown' for missing values)."""
+    """Plain-language label of one STATS19 code ('Unknown' for missing values)."""
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return "Unknown"
-    fallback = f"{FEATURE_NAMES.get(col, col)} code {int(v)}" if col == "police_force" else f"Code {int(v)}"
-    return CODE_LABELS.get(col, {}).get(int(v), fallback)
+    return CODE_LABELS.get(col, {}).get(int(v), _fallback_label(col, v))
 
 
 def labelled(series, col):
-    return series.map(lambda v: code_label(col, v))
+    """Vectorised version of code_label for a whole column (fast on 150,000 rows)."""
+    codes = pd.to_numeric(series, errors="coerce")
+    lab = codes.map(CODE_LABELS.get(col, {}))
+    lost = lab.isna() & codes.notna()
+    if lost.any():
+        lab[lost] = codes[lost].map(lambda v: _fallback_label(col, v))
+    lab[codes.isna()] = "Unknown"
+    return lab
 
 
 def fname(f):
     return FEATURE_NAMES.get(f, f)
 
 
-# ================================================================= styling (theme-agnostic CSS)
-# Every colour below is derived from the CURRENT text colour (currentColor) or is a translucent tint,
-# so the same CSS looks right on Streamlit's light and dark themes without Python knowing which is active.
+# ================================================================= look and feel
+# One consistent style. Colours come from .streamlit/config.toml (the theme) or from the current text colour,
+# so nothing here fights the theme. No animation, no decoration that carries no information.
 CSS = """
 <style>
 :root{
-  --accent:#2E9BD6; --accent2:#22B07D; --warn:#F59E0B;
-  --card:rgba(128,128,128,.08); --line:rgba(128,128,128,.28); --tint:rgba(46,155,214,.16);
-  --shadow:rgba(0,0,0,.14);
+  --accent:#1565C0;
+  --card:rgba(128,128,128,.07); --line:rgba(128,128,128,.28); --tint:rgba(21,101,192,.12);
 }
 @supports (color: color-mix(in srgb, red 50%, blue)){
   :root{
-    --card:color-mix(in srgb, currentColor 6%, transparent);
+    --card:color-mix(in srgb, currentColor 5%, transparent);
     --line:color-mix(in srgb, currentColor 16%, transparent);
-    --tint:color-mix(in srgb, var(--accent) 18%, transparent);
+    --tint:color-mix(in srgb, var(--accent) 13%, transparent);
   }
 }
-/* App shell: keep Streamlit's own background (so the theme switch works) and add a soft accent glow */
-.stApp{background-image:radial-gradient(1100px 520px at 88% -8%, rgba(46,155,214,.16), transparent 62%),
-                        radial-gradient(900px 480px at -6% 4%, rgba(34,176,125,.09), transparent 60%);
-       background-attachment:fixed;}
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
-.block-container{padding-top:5.2rem;padding-bottom:3rem;max-width:1440px;}
-html{scroll-behavior:smooth;}
-h1,h2,h3,h4{letter-spacing:-.02em;}
-.muted{opacity:.72;}
+.block-container{padding-top:2.6rem;padding-bottom:3rem;max-width:1240px;}
 
-/* Brand bar */
-.topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 18px;
-        padding:4px 0 14px;border-bottom:1px solid var(--line);}
-.brand{font-size:1.3rem;font-weight:800;display:flex;align-items:center;gap:10px;letter-spacing:-.02em;}
-.brand .logo{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;
-             background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(46,155,214,.35);}
-.brand b{color:var(--accent);}
-.tagline{font-size:.85rem;opacity:.7;}
+/* Titles: one page title, short subtitle, section headings */
+.page-title{font-size:1.9rem;font-weight:800;letter-spacing:-.02em;line-height:1.2;margin:0 0 .25rem;}
+.page-sub{font-size:1.02rem;line-height:1.55;opacity:.78;margin:0 0 1.4rem;max-width:860px;}
+h3{font-size:1.2rem !important;font-weight:700 !important;margin-top:1.4rem !important;padding-bottom:.2rem !important;}
+.muted{opacity:.7;}
 
-/* Hero */
-.hero{position:relative;overflow:hidden;padding:30px 34px;border-radius:22px;margin-bottom:22px;
-      background:linear-gradient(125deg,rgba(46,155,214,.22),rgba(34,176,125,.10) 60%,rgba(46,155,214,.06));
-      border:1px solid rgba(46,155,214,.38);box-shadow:0 12px 34px var(--shadow);}
-.hero h1{font-size:clamp(1.7rem,3vw,2.5rem);margin:10px 0 8px;line-height:1.14;font-weight:800;padding:0;}
-.hero p{font-size:1.02rem;margin:0;max-width:900px;line-height:1.6;opacity:.85;}
-.tag{display:inline-flex;align-items:center;font-size:.7rem;letter-spacing:1.4px;font-weight:700;color:var(--accent);
-     border:1px solid rgba(46,155,214,.55);border-radius:999px;padding:5px 11px;background:rgba(46,155,214,.08);}
-.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:8px;}
+/* LEFT menu: big, clear links; the current page has an accent bar */
+[data-testid="stSidebar"]{border-right:1px solid var(--line);}
+[data-testid="stSidebarNav"]{padding-top:.4rem;}
+[data-testid="stSidebarNavLink"]{
+  border-radius:10px;padding:.7rem .9rem;margin-bottom:6px;border-left:4px solid transparent;
+  transition:background .15s ease;}
+[data-testid="stSidebarNavLink"] span{font-size:1.04rem !important;font-weight:600 !important;}
+[data-testid="stSidebarNavLink"]:hover{background:var(--tint) !important;}
+[data-testid="stSidebarNavLink"][aria-current="page"]{
+  background:var(--tint) !important;border-left-color:var(--accent);color:var(--accent) !important;}
+[data-testid="stSidebarNavLink"][aria-current="page"] span{color:var(--accent) !important;font-weight:800 !important;}
+[data-testid="stSidebarHeader"]{padding-bottom:.4rem;}
 
-/* Cards and metric blocks */
-[data-testid="stMetric"],[data-testid="stPlotlyChart"],[data-testid="stAlert"],.glass,.step,[data-testid="stExpander"]{
-  background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px var(--shadow);
-  transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;}
-[data-testid="stMetric"]{padding:16px 18px;}
+/* Cards, numbers and notes */
+[data-testid="stMetric"]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;}
 [data-testid="stMetricValue"]{color:var(--accent);font-weight:750;}
-[data-testid="stPlotlyChart"]{padding:8px;}
-[data-testid="stMetric"]:hover,.glass:hover,.step:hover{transform:translateY(-2px);border-color:rgba(46,155,214,.55);}
-.glass{padding:18px 20px;height:100%;margin-bottom:1rem;}   /* the 1rem cancels Streamlit's negative bottom margin on markdown blocks */
-.glass h4{margin:0 0 8px;color:var(--accent);font-size:1rem;padding:0;}
-.glass p{margin:0;font-size:.92rem;line-height:1.55;opacity:.9;}
-.insight .lbl{font-size:.78rem;letter-spacing:.8px;text-transform:uppercase;opacity:.65;font-weight:650;}
-.insight .big{font-size:2.1rem;font-weight:800;color:var(--accent);line-height:1.15;margin:4px 0 6px;}
-.callout{padding:16px 20px;border-radius:16px;margin:8px 0 18px;font-size:1rem;line-height:1.55;
-         background:linear-gradient(90deg,rgba(34,176,125,.20),rgba(34,176,125,.05));border:1px solid rgba(34,176,125,.5);}
-.callout.warn{background:linear-gradient(90deg,rgba(245,158,11,.20),rgba(245,158,11,.05));border-color:rgba(245,158,11,.55);}
+[data-testid="stPlotlyChart"]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;}
+[data-testid="stExpander"]{border:1px solid var(--line);border-radius:12px;background:var(--card);}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:.3rem 0 1rem;}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;}
+.card .t{font-weight:750;color:var(--accent);margin-bottom:6px;font-size:1.02rem;}
+.card .n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
+         background:var(--accent);color:#fff;font-size:.8rem;font-weight:800;margin-right:8px;}
+.card p{margin:0;font-size:.93rem;line-height:1.5;opacity:.85;}
+.card .lbl{font-size:.76rem;letter-spacing:.7px;text-transform:uppercase;opacity:.65;font-weight:650;}
+.card .big{font-size:1.9rem;font-weight:800;line-height:1.15;margin:4px 0 6px;color:var(--accent);}
+.note{border-left:4px solid var(--accent);background:var(--tint);border-radius:8px;padding:12px 16px;
+      margin:.6rem 0 1rem;font-size:.97rem;line-height:1.55;}
+.note.warn{border-left-color:#F59E0B;background:rgba(245,158,11,.12);}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px;}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);
+      background:var(--card);font-size:.86rem;}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block;}
 
 /* Tables */
-.tbl-wrap{overflow-x:auto;border-radius:14px;background:var(--card);border:1px solid var(--line);
-          box-shadow:0 4px 18px var(--shadow);margin-bottom:8px;}
+.tbl-wrap{overflow-x:auto;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:8px;}
 .tbl{width:100%;border-collapse:collapse;font-size:.92rem;}
-.tbl th,.tbl td{padding:11px 14px;text-align:right;white-space:nowrap;}
+.tbl th,.tbl td{padding:10px 14px;text-align:right;white-space:nowrap;}
 .tbl th:first-child,.tbl td:first-child{text-align:left;}
 .tbl thead th{background:var(--tint);font-weight:700;}
 .tbl tbody th{font-weight:600;}
 .tbl tbody tr + tr th,.tbl tbody tr + tr td{border-top:1px solid var(--line);}
 .tbl td.best{background:var(--tint);font-weight:700;color:var(--accent);}
 
-/* Workflow */
-.steps{display:flex;gap:10px;align-items:stretch;margin:8px 0 20px;}
-.step{flex:1;padding:14px;text-align:center;}
-.step b{color:var(--accent);display:block;margin-bottom:5px;}
-.step span{font-size:.84rem;line-height:1.4;opacity:.85;}
-.arrow{align-self:center;color:var(--accent);font-size:1.1rem;}
-hr{border-color:var(--line);}
-button:active{transform:scale(.98);}
-[data-baseweb="select"] > div:hover{border-color:var(--accent) !important;}
-
-/* Loading */
-.loader{max-width:480px;margin:32px auto;padding:24px;border-radius:16px;text-align:center;background:var(--card);border:1px solid var(--line);}
-.road{position:relative;height:36px;overflow:hidden;border-bottom:2px dashed var(--line);}
-.car{position:absolute;bottom:2px;font-size:1.6rem;animation:drive 1.7s linear infinite;}
-@keyframes drive{0%{left:-12%;}100%{left:104%;}}
-.loader-title{margin-top:12px;font-weight:700;}
-.loader-sub{opacity:.65;font-size:.84rem;}
-[data-testid="stProgress"] [role="progressbar"] > div{background:linear-gradient(90deg,#2E9BD6,#22B07D) !important;}
-
-/* Animated score bars, legend chips, pop-in numbers */
-.bars{display:flex;flex-direction:column;gap:16px;margin:10px 0 8px;}
+/* Score bars (Predict page) */
+.bars{display:flex;flex-direction:column;gap:14px;margin:10px 0 6px;}
 .bar-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:.96rem;}
 .bar-row .name{font-weight:700;}
 .bar-row .desc{opacity:.65;font-size:.82rem;margin-left:8px;}
 .bar-row .val{font-weight:800;font-variant-numeric:tabular-nums;}
-.bar-row.pick .name{color:var(--accent);}
-.track{position:relative;height:16px;border-radius:999px;background:var(--card);border:1px solid var(--line);margin-top:6px;}
-.fill{height:100%;width:0;border-radius:999px;animation:grow 1s cubic-bezier(.2,.75,.25,1) forwards;animation-delay:var(--d,0s);}
-@keyframes grow{from{width:0}to{width:var(--w)}}
+.track{position:relative;height:14px;border-radius:999px;background:var(--card);border:1px solid var(--line);margin-top:6px;}
+.fill{height:100%;border-radius:999px;}
 .mark{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:2px;background:currentColor;opacity:.55;}
-.legend{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px;}
-.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);
-      background:var(--card);font-size:.86rem;}
-.chip i{width:10px;height:10px;border-radius:50%;display:inline-block;}
-.insight .big{animation:pop .65s cubic-bezier(.2,.9,.3,1.25) backwards;}
-@keyframes pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
-.loader-title{animation:pulse 1.6s ease-in-out infinite;}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
 
-/* Equal-height cards: every card in a row stretches to the tallest one */
-[data-testid="stHorizontalBlock"]{align-items:stretch !important;}
-[data-testid="stColumn"] > [data-testid="stVerticalBlock"]{height:100%;}
-[data-testid="stElementContainer"]:has(.glass),
-[data-testid="stElementContainer"]:has(> [data-testid="stMetric"]){flex:1 1 auto;}
-[data-testid="stElementContainer"]:has(.glass){display:flex;flex-direction:column;}
-[data-testid="stElementContainer"]:has(.glass) > *,
-[data-testid="stElementContainer"]:has(.glass) > * > *,
-[data-testid="stElementContainer"]:has(.glass) > * > * > *{flex:1 1 auto;display:flex;flex-direction:column;}
-[data-testid="stMetric"]{height:100%;}
-
-/* Website-style top navigation bar: solid bar, logo left, links beside it, thin line underneath */
-[data-testid="stHeader"]{
-  border-bottom:1px solid var(--line);
-  box-shadow:0 2px 14px var(--shadow);
-}
-[data-testid="stToolbar"]{padding:0 .5rem;}
-[data-testid="stHeaderLogo"]{height:2rem;width:auto;}
-[data-testid="stTopNavLinkContainer"]{gap:2px;}
-
-/* Top navigation links: quiet text links, accent underline on the current page */
-[data-testid="stTopNavLink"]{
-  background:transparent !important;
-  border-radius:8px !important;
-  font-size:.92rem !important;
-  font-weight:600 !important;
-  padding:.45rem .85rem !important;
-  opacity:.72;
-  transition:opacity .15s ease, background .15s ease !important;
-}
-[data-testid="stTopNavLink"]:hover{
-  opacity:1;
-  background:var(--tint) !important;
-}
-[data-testid="stTopNavLink"][aria-current="page"]{
-  opacity:1;
-  background:transparent !important;
-  color:var(--accent) !important;
-  box-shadow:inset 0 -2px 0 var(--accent) !important;
-  border-radius:0 !important;
-}
-
-[data-testid="stSidebarNavLink"][aria-current="page"] {
-  background: var(--tint) !important;
-}
-
-/* Page-in animation (each page has its own keyframe name so it replays when you switch pages) */
-__ANIM__
-
-@media(max-width:760px){
- .block-container{padding-left:1rem;padding-right:1rem;padding-top:4.6rem;}
- .hero{padding:22px 20px;border-radius:18px;}
- .hero h1{font-size:1.65rem;}
- .hero p{font-size:.94rem;}
- .steps{flex-direction:column;}
- .arrow{transform:rotate(90deg);}
-}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important;}
- .fill{width:var(--w) !important;}}
+@media(max-width:760px){.block-container{padding-left:1rem;padding-right:1rem;padding-top:3.4rem;}
+ .page-title{font-size:1.6rem;}}
 </style>
 """
+st.markdown(CSS, unsafe_allow_html=True)
+
+LOGO_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' width='190' height='40' viewBox='0 0 190 40'>"
+    "<rect x='2' y='2' width='36' height='36' rx='10' fill='#1565C0'/>"
+    "<rect x='13' y='8' width='14' height='24' rx='5' fill='#0F172A' fill-opacity='.88'/>"
+    "<circle cx='20' cy='14' r='3' fill='#D32F2F'/><circle cx='20' cy='20' r='3' fill='#F59E0B'/>"
+    "<circle cx='20' cy='26' r='3' fill='#2A9D8F'/>"
+    "<text x='48' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
+    "fill='#7B8798'>Accident</text>"
+    "<text x='127' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
+    "fill='#1565C0'>IQ</text></svg>"
+)
 
 
-def page_anim_css():
-    out = []
-    for key, kf in (("overview", "riseA"), ("explore", "riseB"), ("training", "riseC"), ("test", "riseD"),
-                    ("predict", "riseE"), ("scenario", "riseF")):
-        out.append(f"@keyframes {kf}{{from{{opacity:0;transform:translateY(22px)}}to{{opacity:1;transform:none}}}}")
-        out.append(f".st-key-page_{key}>*{{animation:{kf} .6s cubic-bezier(.2,.75,.25,1) backwards}}")
-        for i in range(2, 21):
-            out.append(f".st-key-page_{key}>*:nth-child({i}){{animation-delay:{min((i - 1) * 60, 800)}ms}}")
-    return "".join(out)
-
-
-st.markdown(CSS.replace("__ANIM__", page_anim_css()), unsafe_allow_html=True)
-
-LOADER_SECONDS = 1.6      # how long the first-load animation plays at least (set to 0 to skip the pause)
-
-
-def loader_html(title, sub=""):
-    return ('<div class="loader"><div class="road"><span class="car">🚗</span></div>'
-            f'<div class="loader-title">{html.escape(title)}</div><div class="loader-sub">{html.escape(sub)}</div></div>')
-
-
-LOADER = loader_html("Loading accident data…", "Reading the result files exported from the notebook")
-
-
-@contextmanager
-def loading(title, sub=""):
-    """Show the driving-car animation while a slow step (loading the model, scoring a scenario) runs."""
-    box = st.empty()
-    box.markdown(loader_html(title, sub), unsafe_allow_html=True)
+def brand():
+    """Logo at the top of the left menu."""
+    uri = "data:image/svg+xml;utf8," + quote(LOGO_SVG)
     try:
-        yield
-    finally:
-        box.empty()
+        st.logo(uri, icon_image=uri, size="large", link=None)
+    except Exception:       # very old Streamlit: no st.logo, the page still works
+        pass
+
+
+# ================================================================= small building blocks
+def pct(x):
+    return f"{x:.0%}"
+
+
+def page_header(title, sub):
+    st.markdown(f'<div class="page-title">{html.escape(title)}</div><p class="page-sub">{html.escape(sub)}</p>',
+                unsafe_allow_html=True)
+
+
+def note(text, warn=False):
+    st.markdown(f'<div class="note{" warn" if warn else ""}">{text}</div>', unsafe_allow_html=True)
+
+
+def guide_cards(items):
+    """Numbered "how to use" cards in ONE html grid, so all cards have the same height."""
+    inner = "".join(f'<div class="card"><div class="t"><span class="n">{i}</span>{html.escape(t)}</div>'
+                    f'<p>{html.escape(txt)}</p></div>' for i, (t, txt) in enumerate(items, 1))
+    st.markdown(f'<div class="cards">{inner}</div>', unsafe_allow_html=True)
+
+
+def fact_cards(items):
+    """Cards with a small label, a big value and one line of explanation."""
+    def one(lbl, big, txt, col):
+        sty = f' style="color:{col}"' if col else ""
+        return (f'<div class="card"><div class="lbl">{html.escape(lbl)}</div>'
+                f'<div class="big"{sty}>{html.escape(big)}</div><p>{html.escape(txt)}</p></div>')
+    inner = "".join(one(*it) for it in items)
+    st.markdown(f'<div class="cards">{inner}</div>', unsafe_allow_html=True)
 
 
 def sev_legend():
     chips = "".join(f'<span class="chip"><i style="background:{SEV_COLOR[SEV_LABEL[k]]}"></i>'
                     f'<b>{SEV_LABEL[k]}</b> · {SEV_PLAIN[k]}</span>' for k in SEV_LABEL)
     st.markdown(f'<div class="legend">{chips}</div>', unsafe_allow_html=True)
-    st.caption("In STATS19, severity is the most serious injury recorded in a collision: Fatal (someone died), "
-               "Serious or Slight. Most collisions are Slight; Fatal is rare.")
-
-
-# ================================================================= helpers
-def pct(x):
-    return f"{x:.0%}"
 
 
 def style(fig, height=380):
-    """Transparent background + sizes only. Text / grid colours come from Streamlit's Plotly theme,
-    so the charts switch between light and dark together with the rest of the app."""
-    fig.update_layout(
-        height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(size=13), title=dict(font=dict(size=16), x=0.02),
-        margin=dict(l=14, r=14, t=56, b=14), legend=dict(orientation="h", y=-0.22, title=None),
-    )
+    """Transparent background and sizes only; text and grid colours follow the Streamlit theme."""
+    fig.update_layout(height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(size=13), title=dict(font=dict(size=15), x=0.02),
+                      margin=dict(l=14, r=14, t=52, b=14), legend=dict(orientation="h", y=-0.2, title=None))
     fig.update_xaxes(gridcolor=NEUTRAL, zeroline=False)
     fig.update_yaxes(gridcolor=NEUTRAL, zeroline=False)
-    fig.update_geos(bgcolor="rgba(0,0,0,0)", landcolor=NEUTRAL, showlakes=False, subunitcolor="rgba(128,128,128,.45)")
     return fig
 
 
 _NEW_PLOTLY_API = "width" in inspect.signature(st.plotly_chart).parameters
 
 
-def show(fig, box=st):
-    # theme="streamlit" (explicit) = charts follow the app theme automatically
+def show(fig, box=st, config=None):
+    kw = {"theme": "streamlit"}
+    if config:
+        kw["config"] = config
     if _NEW_PLOTLY_API:
-        box.plotly_chart(fig, width="stretch", theme="streamlit")
+        box.plotly_chart(fig, width="stretch", **kw)
     else:  # older Streamlit
-        box.plotly_chart(fig, use_container_width=True, theme="streamlit")
+        box.plotly_chart(fig, use_container_width=True, **kw)
 
 
 def html_table(df, fmt=None, highlight_max=False):
-    """Small table as plain HTML, so it follows the light / dark colours."""
+    """Small table as plain HTML, so it follows the theme colours."""
     fmt = fmt or {}
     maxes = df.select_dtypes("number").max() if highlight_max else {}
     head = "".join(f"<th>{html.escape(str(c))}</th>" for c in [df.index.name or ""] + list(df.columns))
@@ -427,93 +344,10 @@ def html_table(df, fmt=None, highlight_max=False):
                 f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
 
 
-def hero(tag, title, sub):
-    st.markdown(f'<div class="hero"><span class="tag">{tag}</span><h1>{title}</h1><p>{sub}</p></div>',
-                unsafe_allow_html=True)
-
-
-def section(title, sub=None):
-    st.markdown(f"### {title}")
-    if sub:
-        st.caption(sub)
-
-
-def glass(box, icon, title, text):
-    box.markdown(f'<div class="glass"><h4>{icon} {title}</h4><p>{text}</p></div>', unsafe_allow_html=True)
-
-
-def insight(box, label, big, text):
-    box.markdown(f'<div class="glass insight"><div class="lbl">{label}</div><div class="big">{big}</div>'
-                 f'<p>{text}</p></div>', unsafe_allow_html=True)
-
-
-def callout(text, warn=False):
-    st.markdown(f'<div class="callout{" warn" if warn else ""}">{text}</div>', unsafe_allow_html=True)
-
-
-def keyed(key):
-    """st.container with a key (gives the CSS hook for the page animation); falls back on old Streamlit."""
-    try:
-        return st.container(key=key)
-    except TypeError:
-        return st.container()
-
-
-LOGO_SVG = (
-    "<svg xmlns='http://www.w3.org/2000/svg' width='190' height='40' viewBox='0 0 190 40'>"
-    "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
-    "<stop offset='0' stop-color='#2E9BD6'/><stop offset='1' stop-color='#22B07D'/></linearGradient></defs>"
-    "<rect x='2' y='2' width='36' height='36' rx='10' fill='url(#g)'/>"
-    "<rect x='13' y='8' width='14' height='24' rx='5' fill='#0F172A' fill-opacity='.85'/>"
-    "<circle cx='20' cy='14' r='3' fill='#EF4444'/><circle cx='20' cy='20' r='3' fill='#F59E0B'/>"
-    "<circle cx='20' cy='26' r='3' fill='#22B07D'/>"
-    "<text x='48' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
-    "fill='#7B8798'>Accident</text>"
-    "<text x='127' y='27' font-family='Inter,Segoe UI,Arial,sans-serif' font-size='20' font-weight='800' "
-    "fill='#2E9BD6'>IQ</text></svg>"
-)
-
-
-def brand_bar():
-    """Put the brand (logo + name) into the top navigation bar itself instead of a second bar in the page."""
-    from urllib.parse import quote
-    uri = "data:image/svg+xml;utf8," + quote(LOGO_SVG)
-    try:
-        st.logo(uri, icon_image=uri, size="large", link=None)
-    except Exception:  # very old Streamlit: no st.logo -> skip, the page still works
-        pass
-
-
-def glossary():
-    with st.expander("📖 What do these words mean?"):
-        st.markdown(
-            "- **Severity (Fatal, Serious, Slight)**: the most serious injury recorded in the collision, as classified by the police.\n"
-            "- **Accuracy**: share of predictions that were exactly right. It can look high just because most collisions "
-            "are 'Slight'.\n"
-            "- **Recall (catch rate)**: of the real collisions at a level, how many the model spotted. "
-            "Especially useful for the rare Fatal and Serious classes.\n"
-            "- **Precision**: when the model says a level, how often it is right.\n"
-            "- **F1**: one score that balances precision and recall.\n"
-            "- **MCC**: one score for all three classes together; 0 = no better than guessing, 1 = perfect.\n"
-            "- **AUC**: how well the model ranks risky cases above safe ones (0.5 = guessing, 1.0 = perfect).\n"
-            "- **Average over three levels (macro)**: every severity level counts equally, even the rare ones.\n"
-            "- **Class weights**: the rare levels count more when the model learns, without adding or removing records.\n"
-            "- **Decision rule**: the model's scores for Fatal and Serious are multiplied by two weights before the level "
-            "is chosen, which controls how many alerts it raises.\n"
-            "- **Out-of-fold (cross-validation)**: the training data is split into parts; the model learns on all but one "
-            "part and is checked on the part left out, in turn. This compares models fairly without touching the test data.")
-
-
-def data_settings():
-    with st.expander("⚙️ Data settings"):
-        st.text_input("Folder with the CSV files exported from the notebook", key="folder")
-
-
 # ================================================================= data
 FILE_ACC = "STATS19_Streamlit_Cleaned_150K.csv"
 FILE_PRED = "STATS19_Streamlit_Test_Predictions.csv"
 FILE_RES = "STATS19_v6_All_Results.csv"
-FILE_BAL = "STATS19_Balancing_Summary.csv"
 FILE_IMP = "STATS19_Feature_Importance.csv"
 MODEL_FILE, SETTINGS_FILE = "STATS19_Best_Model.joblib", "STATS19_Streamlit_Model_Settings.json"
 
@@ -525,64 +359,61 @@ def default_folder():
     return str(HERE / "data") if (HERE / "data").exists() else str(HERE)
 
 
+def folder_picker():
+    """Only shown when something is wrong with the data folder (no clutter on the normal pages)."""
+    st.text_input("Folder with the CSV files exported from the notebook", key="folder")
+
+
 st.session_state.setdefault("folder", default_folder())
 folder = st.session_state["folder"]
 
 if not Path(folder).exists():
     st.error(f"Folder '{folder}' not found. Copy the notebook's exported files into it, or change the folder below.")
-    data_settings()
+    folder_picker()
+    st.stop()
+
+missing = [n for n in (FILE_ACC, FILE_PRED, FILE_RES) if not (Path(folder) / n).exists()]
+if missing:
+    st.error("Missing file(s) in the data folder: " + ", ".join(missing) +
+             ". The notebook exports them (sections 16 and 20, Cells B and D).")
+    folder_picker()
     st.stop()
 
 
-@st.cache_data
-def read(name, folder, stamp, clean=True):
-    """stamp = file modified time: re-exporting the CSV files from the notebook refreshes the cache by itself."""
-    df = pd.read_csv(Path(folder) / name, low_memory=False)
-    return df.loc[:, ~df.columns.str.startswith("Unnamed")] if clean else df
+@st.cache_resource(show_spinner="Loading collision data…")
+def load_frames(folder, stamps):
+    """Read and prepare the three data files ONCE (stamps = file modified times, so re-exporting refreshes it).
+    The returned frames are shared between reruns: treat them as read-only."""
+    p = Path(folder)
+
+    def rd(name):
+        d = pd.read_csv(p / name, low_memory=False)
+        return d.loc[:, ~d.columns.str.startswith("Unnamed")]
+
+    acc, pred, res = rd(FILE_ACC), rd(FILE_PRED), rd(FILE_RES)
+    imp = rd(FILE_IMP) if (p / FILE_IMP).exists() else None
+
+    acc["Severity"] = pd.to_numeric(acc["collision_severity"], errors="coerce").astype(int)
+    acc["Severity Label"] = acc["Severity"].map(SEV_LABEL)
+    acc["Severe"] = acc["Severity"] <= 2                     # Fatal or Serious
+    acc["Hour"] = pd.to_numeric(acc["Hour"], errors="coerce").fillna(0).astype(int)
+    acc["Weekday"] = acc["day_of_week"].map(DOW)
+    for c in ("police_force", "weather_conditions", "road_type", "urban_or_rural_area"):
+        if c in acc.columns:
+            acc[c + "_label"] = labelled(acc[c], c)
+    return {"acc": acc, "pred": pred, "res": res, "imp": imp}
 
 
-@st.cache_data
+_names = (FILE_ACC, FILE_PRED, FILE_RES, FILE_IMP, MODEL_FILE, SETTINGS_FILE)
+STAMPS = tuple(round((Path(folder) / n).stat().st_mtime, 3) if (Path(folder) / n).exists() else 0 for n in _names)
+_frames = load_frames(folder, STAMPS)
+acc, pred, res, imp = _frames["acc"], _frames["pred"], _frames["res"], _frames["imp"]
+
+
+@st.cache_data(show_spinner=False)
 def read_json(name, folder, stamp):
     return json.loads((Path(folder) / name).read_text(encoding="utf-8"))
 
-
-REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
-OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP)]
-ALL_FILES = REQUIRED + OPTIONAL
-
-first_load = "data_loaded" not in st.session_state
-if first_load:  # animated loader (car on a road + progress bar) on the first load of the session
-    loader = st.empty()
-    with loader.container():
-        st.markdown(LOADER, unsafe_allow_html=True)
-        bar = st.progress(0.0, text="Starting…")
-
-data, missing = {}, []
-for i, (key, fname_) in enumerate(ALL_FILES):
-    if first_load:
-        bar.progress(i / len(ALL_FILES), text=f"Reading {fname_} ({i + 1} of {len(ALL_FILES)})")
-    t_file = time.time()
-    path = Path(folder) / fname_
-    if not path.exists():
-        if (key, fname_) in REQUIRED:
-            missing.append(fname_)
-        continue
-    data[key] = read(fname_, folder, path.stat().st_mtime, clean=(key != "bal"))
-    if first_load:                                    # small pause so the animation is visible
-        time.sleep(max(0.0, LOADER_SECONDS / len(ALL_FILES) - (time.time() - t_file)))
-
-if missing:
-    if first_load:
-        loader.empty()
-    st.error("Missing file(s) in the data folder: " + ", ".join(missing)
-             + ". They are exported by the notebook (sections 18 and 20, Cells B and D).")
-    data_settings()
-    st.stop()
-
-if first_load:
-    bar.progress(1.0, text="Ready")
-    loader.empty()
-    st.session_state["data_loaded"] = True
 
 SETTINGS = {}
 _sp = Path(folder) / SETTINGS_FILE
@@ -592,39 +423,16 @@ if _sp.exists():
     except Exception:
         SETTINGS = {}
 
-acc, pred, res = data["acc"], data["pred"], data["res"]
-imp, bal_raw = data.get("imp"), data.get("bal")
-
-# ---- all collisions (cleaned dataset)
-acc["collision_index"] = acc["collision_index"].astype(str)
-acc["Severity"] = pd.to_numeric(acc["collision_severity"], errors="coerce").astype(int)
-acc["Severity Label"] = acc["Severity"].map(SEV_LABEL)
-acc["Hour"] = pd.to_numeric(acc["Hour"], errors="coerce").fillna(0).astype(int)
-acc["Weekday"] = acc["day_of_week"].map(DOW)
-for _c in ("police_force", "weather_conditions", "light_conditions", "road_type", "urban_or_rural_area",
-           "first_road_class", "road_surface_conditions"):
-    if _c in acc.columns:
-        acc[_c + "_label"] = labelled(acc[_c], _c)
-
 
 def has(col):
     return col in acc.columns
 
 
-# ---- test-set predictions (the notebook's Cell D writes the FINAL model into the Best_Model_* columns)
-pred["collision_index"] = pred["collision_index"].astype(str)
-pred["Hour"] = pd.to_datetime(pred["time"].astype(str), format="%H:%M", errors="coerce").dt.hour
-_extra = [c for c in ("police_force_label", "weather_conditions_label", "light_conditions_label") if has(c)]
-if _extra:
-    pred = pred.merge(acc[["collision_index"] + _extra].drop_duplicates("collision_index"),
-                      on="collision_index", how="left")
-
 # ---- model scores: 4 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
 T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
 CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
 MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]
-# best balancing option of each model, judged on training-only scores (the same rule the notebook uses)
-BESTM = {n: CT[CT["Model"] == n].sort_values("Selection").iloc[-1]["Method"] for n in MODELS}
+BESTM = {n: CT[CT["Model"] == n].sort_values("Selection").iloc[-1]["Method"] for n in MODELS}   # best option per model
 
 best_model = str(pred["Best_Model"].iloc[0]) if "Best_Model" in pred else CT.sort_values("Selection").iloc[-1]["Model"]
 best_method = str(pred["Best_Balancing"].iloc[0]) if "Best_Balancing" in pred else BESTM.get(best_model, "")
@@ -638,488 +446,234 @@ def pick_row(df, model, method):
 
 
 pb = pick_row(T, best_model, best_method)         # FINAL model on the unseen test set
-pcv = pick_row(CT, best_model, best_method)       # FINAL model on the out-of-fold training data
 
 # what "always guess Slight" would score (the honest baseline for every headline number)
-SHARE_SLIGHT = float((pred["Actual_Severity"] == 3).mean())
-BASE_ACC = SHARE_SLIGHT
-BASE_F1 = (2 * SHARE_SLIGHT / (1 + SHARE_SLIGHT)) / 3
+BASE_ACC = float((pred["Actual_Severity"] == 3).mean())
+BASE_F1 = (2 * BASE_ACC / (1 + BASE_ACC)) / 3
 BASE_RECALL = 1 / 3
-YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") else SETTINGS.get("years", ["?", "?"])
+YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") else tuple(SETTINGS.get("years", ["?", "?"]))
 
-# ================================================================= pages
+
+# ================================================================= page 1: Overview
 def risk_table(df, col, min_n=100):
     """Share of Fatal + Serious collisions for every value of `col` (values with at least min_n collisions)."""
     d = df[df[col] != "Unknown"]
-    g = d.groupby(col).agg(n=("Severity", "size"), risk=("Severity", lambda s: (s <= 2).mean()))
+    g = d.groupby(col).agg(n=("Severe", "size"), risk=("Severe", "mean"))
     return g[g["n"] >= min_n].sort_values("risk", ascending=False)
 
 
-def uk_map(df, height=420, title=""):
-    """Collision locations on a map of Great Britain (a sample of the points, Fatal drawn on top)."""
-    d = df.dropna(subset=["latitude", "longitude"])
-    if d.empty:
-        return None
-    d = d.sample(min(len(d), 6000), random_state=1)
-    kw = dict(lat="latitude", lon="longitude", color="Severity Label", color_discrete_map=SEV_COLOR,
-              category_orders={"Severity Label": SEV_ORDER[::-1]}, zoom=4.4, center=dict(lat=54.4, lon=-2.8),
-              opacity=0.75, hover_name="Severity Label", hover_data={"latitude": False, "longitude": False,
-                                                                     "Severity Label": False}, title=title)
-    if hasattr(px, "scatter_map"):
-        fig = px.scatter_map(d, map_style="open-street-map", **kw)
-    else:  # older Plotly
-        fig = px.scatter_mapbox(d, mapbox_style="open-street-map", **kw)
-    return style(fig, height)
-
-
 def overview():
-    with keyed("page_overview"):
-        hero("AI · BIG DATA · ROAD SAFETY",
-             "Turning collision data into severity insight",
-             "AccidentIQ learns from police-recorded road collisions in Great Britain (DfT STATS19) to predict how "
-             "severe a collision is likely to be, and shows where, when and in what conditions the risk concentrates.")
-        sev_legend()
+    page_header("Road collision severity in Great Britain",
+                "AccidentIQ learns from police-recorded road collisions (DfT STATS19) to predict how severe a "
+                "collision is likely to be, and shows where and when the risk is highest.")
 
-        section("Where to go")
-        guide = [("🔮", "Predict Severity", "Describe a new collision and see what the model expects."),
-                 ("📈", "Future Scenario", "What severity does the model expect on a future date and conditions?"),
-                 ("🔎", "Risk Explorer", "Filter by police force area, weather and time to see how risk changes."),
-                 ("🎯", "Test Results", "Technical: how well the model did on unseen collisions."),
-                 ("🧠", "Model Training", "Technical: how the four models were built and compared.")]
-        for col, (icon, title, text) in zip(st.columns(5), guide):
-            glass(col, icon, title, text)
+    st.markdown("### How to use this dashboard")
+    st.caption("Use the menu on the left to move between pages.")
+    guide_cards([("Explore Risk", "Choose an area and a time of day, then find the collisions on the map."),
+                 ("Predict", "Describe a road situation and see which severity level the model expects."),
+                 ("Model Performance", "Check how often the predictions were right on collisions the model never saw.")])
 
-        sev_fs = (acc["Severity"] <= 2).mean()
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Collisions analysed", f"{len(acc):,}", help="Random sample of the DfT STATS19 collision records.")
-        c2.metric("Years covered", f"{YEARS[0]}–{YEARS[1]}")
-        c3.metric("Fatal + Serious share", pct(sev_fs), help="Share of collisions recorded as Fatal or Serious.")
-        c4.metric("Final model", best_model, help=f"{best_model} with {best_method} and a decision rule, "
-                                                   "chosen on training data only.")
+    sev_fs = acc["Severe"].mean()
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Collisions analysed", f"{len(acc):,}", help="Random sample of the DfT STATS19 collision records.")
+    c2.metric("Years covered", f"{YEARS[0]}–{YEARS[1]}")
+    c3.metric("Fatal + Serious share", pct(sev_fs), help="Share of collisions recorded as Fatal or Serious.")
+    c4.metric("Prediction model", best_model, help=f"{best_model} with {best_method} and a decision rule.")
 
-        # ---- 1. what the data says (all numbers computed from the data) ----
-        section("What the data says")
-        peak_hour = int(acc["Hour"].value_counts().idxmax())
-        rush_share = acc["Hour"].isin(RUSH_HOURS).mean()
-        rush_txt = (f"Rush hours (7–9 am and 4–8 pm) are {len(RUSH_HOURS) / 24:.0%} of the day but see "
-                    f"{pct(rush_share)} of collisions."
-                    if rush_share > len(RUSH_HOURS) / 24 else "The busiest hour of the day in this sample.")
-        a, b, c = st.columns(3)
-        insight(a, "Busiest hour", f"{peak_hour:02d}:00", html.escape(rush_txt))
-        wx = risk_table(acc, "weather_conditions_label") if has("weather_conditions") else pd.DataFrame()
-        if len(wx):
-            top_wx = wx.iloc[0]
-            insight(b, "Highest-risk weather", html.escape(str(wx.index[0])),
-                    f"{pct(top_wx['risk'])} of its collisions are Fatal or Serious, versus {pct(sev_fs)} overall.")
-        else:
-            insight(b, "Highest-risk weather", "n/a", "Not enough records per weather type.")
-        if has("police_force"):
-            forces = acc["police_force_label"].value_counts().reset_index()
-            forces.columns = ["Police force area", "Collisions"]
-            insight(c, "Most collisions", html.escape(str(forces.iloc[0]["Police force area"])),
-                    f"{pct(forces.iloc[0]['Collisions'] / len(acc))} of all collisions in the sample.")
+    st.markdown("### What the data says")
+    sev_legend()
+    peak_hour = int(acc["Hour"].value_counts().idxmax())
+    rush_share = acc["Hour"].isin(RUSH_HOURS).mean()
+    rush_txt = (f"Rush hours (7–9 am, 4–8 pm) are {len(RUSH_HOURS) / 24:.0%} of the day but have {pct(rush_share)} "
+                "of collisions." if rush_share > len(RUSH_HOURS) / 24 else "The busiest hour of the day.")
+    facts = [("Busiest hour", f"{peak_hour:02d}:00", rush_txt, None)]
+    wx = risk_table(acc, "weather_conditions_label") if has("weather_conditions") else pd.DataFrame()
+    if len(wx):
+        facts.append(("Highest-risk weather", str(wx.index[0]),
+                      f"{pct(wx.iloc[0]['risk'])} of these collisions are Fatal or Serious (overall {pct(sev_fs)}).", None))
+    if has("police_force"):
+        forces = acc["police_force_label"].value_counts()
+        facts.append(("Most collisions", str(forces.index[0]), f"{pct(forces.iloc[0] / len(acc))} of all collisions.", None))
+    fact_cards(facts)
 
-        # ---- 2. proof ----
-        section("Does it work?", "Measured on collisions the model never saw during training.")
-        within = ((pred["Best_Model_Predicted"] - pred["Actual_Severity"]).abs() <= 1).mean()
-        p1, p2, p3, p4 = st.columns(4)
-        p1.metric("Balanced score (macro F1)", pct(pb["Macro_F1"]),
-                  f"{(pb['Macro_F1'] - BASE_F1) * 100:+.0f} pts vs always guessing Slight", help=HELP["f1"])
-        p2.metric("Average catch rate (macro recall)", pct(pb["Macro_recall"]),
-                  f"{(pb['Macro_recall'] - BASE_RECALL) * 100:+.0f} pts vs always guessing Slight", help=HELP["recall"])
-        p3.metric("Ranking quality (AUC)", f"{pb['ROC_AUC']:.2f}", f"{pb['ROC_AUC'] - 0.5:+.2f} vs guessing (0.50)",
-                  help=HELP["auc"])
-        p4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]),
-                  f"{pct(pb['Fatal_precision'])} of Fatal alerts are real", delta_color="off",
-                  help="Recall and precision of the rarest and most serious level.")
-        acc_note = (f"Its overall accuracy ({pct(pb['Accuracy'])}) is below the {pct(BASE_ACC)} you would get by always guessing "
-                    "Slight; that is the price of looking for the rare severe cases."
-                    if pb["Accuracy"] < BASE_ACC else
-                    f"Its overall accuracy ({pct(pb['Accuracy'])}) is also above the {pct(BASE_ACC)} of always guessing Slight.")
-        callout("<b>Honest reading:</b> always guessing <i>Slight</i> is right "
-                f"{pct(BASE_ACC)} of the time but never spots a Fatal or Serious collision. The model catches "
-                f"{pct(pb['Fatal_recall'])} of Fatal and {pct(pb['Serious_recall'])} of Serious collisions. {acc_note} "
-                f"Only {pct(pb['Fatal_precision'])} of its Fatal alerts are real Fatal collisions, so read it as a "
-                f"risk ranking rather than a firm yes-or-no. It is right or only one level off {pct(within)} of the time.",
-                warn=True)
+    left, right = st.columns(2)
+    sev = acc["Severity Label"].value_counts().reindex(SEV_ORDER).reset_index()
+    sev.columns = ["Severity", "Collisions"]
+    fig = px.pie(sev, names="Severity", values="Collisions", hole=0.58, color="Severity", color_discrete_map=SEV_COLOR,
+                 category_orders={"Severity": SEV_ORDER}, title="Share of collisions by severity")
+    fig.update_traces(textinfo="percent", textfont_size=14)
+    show(style(fig, 360), left)
+    if len(wx):
+        wx8 = wx.head(8).iloc[::-1].reset_index()
+        show(style(px.bar(wx8, x="risk", y="weather_conditions_label", orientation="h", color_discrete_sequence=[AMBER],
+                          title="Weather with the highest Fatal + Serious share", labels={"weather_conditions_label": ""})
+                   .update_xaxes(tickformat=".0%", title="Fatal + Serious share"), 360), right)
+        right.caption("Only weather types with at least 100 collisions.")
 
-        # ---- 3. patterns ----
-        section("Collision patterns across location, time and conditions")
-        left, right = st.columns(2)
-        sev = acc["Severity Label"].value_counts().reindex(SEV_ORDER).reset_index()
-        sev.columns = ["Severity", "Collisions"]
-        fig = px.pie(sev, names="Severity", values="Collisions", hole=0.58, color="Severity",
-                     color_discrete_map=SEV_COLOR, category_orders={"Severity": SEV_ORDER},
-                     title="Collisions by recorded severity (share of all collisions)")
-        fig.update_traces(textinfo="percent", textfont_size=14)
-        show(style(fig), left)
-        fmap = uk_map(acc, 380, "Where collisions happen (sample of the points)")
-        if fmap is not None:
-            show(fmap, right)
+    heat = (acc.groupby(["Weekday", "Hour"]).size().unstack(fill_value=0)
+            .reindex(index=DAYS, columns=range(24), fill_value=0))
+    show(style(px.imshow(heat, aspect="auto", color_continuous_scale=HEAT_SCALE,
+                         labels=dict(x="Hour of day (0 = midnight)", y="", color="Collisions"),
+                         title="When collisions happen (darker = more collisions)"), 330))
+    st.caption("Data: DfT road safety data (STATS19), Great Britain, random sample.")
 
-        heat = (acc.groupby(["Weekday", "Hour"]).size().unstack(fill_value=0)
-                .reindex(index=DAYS, columns=range(24), fill_value=0))
-        show(style(px.imshow(heat, aspect="auto", color_continuous_scale=HEAT_SCALE,
-                             labels=dict(x="Hour of day (0 = midnight)", y="", color="Collisions"),
-                             title="When collisions happen (darker / redder = more collisions)"), 340))
 
-        left, right = st.columns(2)
-        if len(wx):
-            wx10 = wx.head(10).iloc[::-1].reset_index()
-            show(style(px.bar(wx10, x="risk", y="weather_conditions_label", orientation="h",
-                              color_discrete_sequence=[ORANGE],
-                              title="Weather with the highest Fatal + Serious share",
-                              labels={"weather_conditions_label": ""})
-                       .update_xaxes(tickformat=".0%", title="Share of Fatal + Serious collisions")), left)
-            left.caption("Only weather types with at least 100 collisions.")
-        if has("police_force"):
-            top = forces.head(10).iloc[::-1]
-            show(style(px.bar(top, x="Collisions", y="Police force area", orientation="h", color_discrete_sequence=[CYAN],
-                              title="Top 10 police force areas by number of collisions")), right)
+# ================================================================= page 2: Explore Risk
+GB_LAT, GB_LON = (49.8, 61.0), (-9.0, 2.2)       # points outside Great Britain are bad coordinates: ignore them
+ALL_GB = "All of Great Britain"
 
-        yr = acc.groupby(["Year", "Severity Label"]).size().reset_index(name="Collisions")
-        show(style(px.line(yr, x="Year", y="Collisions", color="Severity Label", markers=True,
-                           color_discrete_map=SEV_COLOR, category_orders={"Severity Label": SEV_ORDER},
-                           title="Collisions per year, by severity"), 340))
 
-        # ---- 4. how it works ----
-        section("How it works")
-        st.markdown(
-            '<div class="steps">'
-            '<div class="step"><b>1 Collect</b><span>Real collision, vehicle and casualty records from DfT STATS19</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>2 Prepare</b><span>Clean the data and deal with the rare severe levels</span></div><div class="arrow">➜</div>'
-            f'<div class="step"><b>3 Predict</b><span>Four AI models compared; the final one is {html.escape(best_model)}</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>4 Explain</b><span>This dashboard turns results into clear insight</span></div>'
-            '</div>', unsafe_allow_html=True)
+def merc_y(lat):
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
-        # ---- 5. value + next steps ----
-        section("Next steps")
-        a, b, c = st.columns(3)
-        glass(a, "🌦️", "Live conditions", "Feed in live weather and traffic data so the model can score conditions as they happen.")
-        glass(b, "🛣️", "Richer road data", "Add traffic volume and road layout to improve the rare, serious classes.")
-        glass(c, "🏙️", "Local dashboards", "Tailor views for a city, county or road agency with their own data.")
+
+def fit_view(lat, lon, w=1000, h=560):
+    """Centre and zoom so the map opens exactly on the collisions that are shown (not on a fixed view)."""
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    if len(lat) >= 30:        # ignore the 1% most distant points, so one stray record cannot zoom the map out
+        lo_lat, hi_lat = np.percentile(lat, [1, 99])
+        lo_lon, hi_lon = np.percentile(lon, [1, 99])
+    else:
+        lo_lat, hi_lat, lo_lon, hi_lon = lat.min(), lat.max(), lon.min(), lon.max()
+    lat_frac = max((merc_y(hi_lat) - merc_y(lo_lat)) / (2 * math.pi), 1e-5)
+    lon_frac = max((hi_lon - lo_lon) / 360, 1e-5)
+    pad = 1.35
+    zoom = min(math.log2(h / (512 * lat_frac * pad)), math.log2(w / (512 * lon_frac * pad)))
+    return dict(lat=float((lo_lat + hi_lat) / 2), lon=float((lo_lon + hi_lon) / 2)), float(min(max(zoom, 4.0), 12.5))
+
+
+def map_style():
+    """A light or dark base map to match the theme (falls back to OpenStreetMap on older Streamlit)."""
+    try:
+        return "carto-darkmatter" if st.context.theme.type == "dark" else "carto-positron"
+    except Exception:
+        return "open-street-map"
+
+
+def collision_map(d, show_sev, mode, height=560):
+    """Map of the collisions in `d` for the chosen severity levels. Returns (figure, points shown, points matching)."""
+    d = d[d["Severity Label"].isin(show_sev)].dropna(subset=["latitude", "longitude"])
+    d = d[d["latitude"].between(*GB_LAT) & d["longitude"].between(*GB_LON)]
+    if d.empty:
+        return None, 0, 0
+    total = len(d)
+    center, zoom = fit_view(d["latitude"], d["longitude"], h=height)
+    base = dict(zoom=zoom, center=center)
+
+    if mode == "Heat map":
+        s = d if total <= 15000 else d.sample(15000, random_state=1)
+        fn = getattr(px, "density_map", None)
+        kw = dict(map_style=map_style()) if fn else dict(mapbox_style=map_style())
+        fn = fn or px.density_mapbox
+        fig = fn(s, lat="latitude", lon="longitude", radius=14, opacity=0.85, **base, **kw,
+                 color_continuous_scale=[[0, "rgba(245,158,11,0)"], [0.5, AMBER], [1, RED]])
+        fig.update_coloraxes(showscale=False)
+    else:
+        parts = []                                       # every Fatal collision is always drawn; the common levels are sampled
+        for label, cap in (("Fatal", None), ("Serious", 4000), ("Slight", 3000)):
+            p = d[d["Severity Label"] == label]
+            parts.append(p if (cap is None or len(p) <= cap) else p.sample(cap, random_state=1))
+        s = pd.concat(parts).assign(Dot=lambda x: x["Severity Label"].map({"Fatal": 3, "Serious": 2, "Slight": 1}))
+        s["Area"] = s["police_force_label"] if "police_force_label" in s else ""
+        s["When"] = s["Weekday"].astype(str) + " " + s["Hour"].astype(str).str.zfill(2) + ":00"
+        s["Weather"] = s["weather_conditions_label"] if "weather_conditions_label" in s else ""
+        hover = {"Area": True, "When": True, "Weather": True, "Dot": False, "latitude": False, "longitude": False,
+                 "Severity Label": False}
+        fn = getattr(px, "scatter_map", None)
+        kw = dict(map_style=map_style()) if fn else dict(mapbox_style=map_style())
+        fn = fn or px.scatter_mapbox
+        fig = fn(s, lat="latitude", lon="longitude", color="Severity Label", color_discrete_map=SEV_COLOR,
+                 category_orders={"Severity Label": ["Slight", "Serious", "Fatal"]}, size="Dot", size_max=11,
+                 opacity=0.8, hover_name="Severity Label", hover_data=hover, **base, **kw)
+        fig.update_layout(legend=dict(orientation="h", y=1.03, x=0, title=None))
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=34, b=0), paper_bgcolor="rgba(0,0,0,0)", font=dict(size=13))
+    return fig, len(s), total
 
 
 def explorer():
-    with keyed("page_explore"):
-        hero("RISK EXPLORER", "Explore collision risk by scenario",
-             "Pick a police force area, weather and time of day to see how the mix of severity changes. "
-             "This shows historical patterns in the sample, not a forecast.")
+    page_header("Explore risk",
+                "Choose an area and a time. The map zooms to your choice so you can find where collisions happened. "
+                "These are past collisions, not a forecast.")
 
-        c1, c2, c3, c4 = st.columns(4)
-        forces_sel, weather_sel = [], []
-        if has("police_force"):
-            forces_sel = c1.multiselect("Police force area", sorted(acc["police_force_label"].unique()),
-                                        placeholder="All areas")
-        if has("weather_conditions"):
-            weather_opts = (acc.loc[acc["weather_conditions_label"] != "Unknown", "weather_conditions_label"]
-                            .value_counts().index.tolist())
-            weather_sel = c2.multiselect("Weather", weather_opts, placeholder="All weather")
-        hours = c3.slider("Hour of day", 0, 23, (0, 23), help="0 = midnight, 17 = 5 pm")
-        days = c4.selectbox("Days", ["All days", "Weekdays", "Weekends"])
+    f1, f2, f3 = st.columns([2, 2, 1.4])
+    areas = sorted(acc["police_force_label"].unique()) if has("police_force") else []
+    area = f1.selectbox("1. Area (police force)", [ALL_GB] + areas, help="Click and type to search. The map zooms to the area.")
+    hours = f2.slider("2. Time of day", 0, 23, (0, 23), help="0 = midnight, 17 = 5 pm. Drag both ends to choose a period.")
+    days = f3.selectbox("3. Days", ["All days", "Weekdays", "Weekends"])
+    weather_sel = []
+    if has("weather_conditions"):
+        with st.expander("More filters"):
+            wopts = acc.loc[acc["weather_conditions_label"] != "Unknown", "weather_conditions_label"].value_counts().index.tolist()
+            weather_sel = st.multiselect("Weather", wopts, placeholder="All weather")
 
-        f = acc
-        if forces_sel:
-            f = f[f["police_force_label"].isin(forces_sel)]
-        if weather_sel:
-            f = f[f["weather_conditions_label"].isin(weather_sel)]
-        f = f[f["Hour"].between(hours[0], hours[1])]
-        if days == "Weekdays":
-            f = f[f["Weekend"] == 0]
-        elif days == "Weekends":
-            f = f[f["Weekend"] == 1]
+    f = acc
+    if area != ALL_GB:
+        f = f[f["police_force_label"] == area]
+    if weather_sel:
+        f = f[f["weather_conditions_label"].isin(weather_sel)]
+    f = f[f["Hour"].between(hours[0], hours[1])]
+    if days == "Weekdays":
+        f = f[f["Weekend"] == 0]
+    elif days == "Weekends":
+        f = f[f["Weekend"] == 1]
 
-        if f.empty:
-            st.warning("No collisions match this scenario. Try widening the filters.")
-            return
-        if len(f) < 100:
-            callout(f"Only <b>{len(f):,}</b> matching collisions, so treat the percentages below as rough.", warn=True)
+    if f.empty:
+        st.warning("No collisions match these choices. Try a wider time range or another area.")
+        return
+    if len(f) < 100:
+        note(f"Only <b>{len(f):,}</b> matching collisions, so treat the percentages as rough.", warn=True)
 
-        overall = (acc["Severity"] <= 2).mean()
-        scen = (f["Severity"] <= 2).mean()
-        fat_all, fat_scen = (acc["Severity"] == 1).mean(), (f["Severity"] == 1).mean()
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Matching collisions", f"{len(f):,}", f"{len(f) / len(acc):.1%} of the sample", delta_color="off")
-        m2.metric("Fatal + Serious share", pct(scen), f"{(scen - overall) * 100:+.1f} pts vs all collisions",
-                  delta_color="inverse", help="Higher than average is shown in red.")
-        m3.metric("Fatal share", f"{fat_scen:.1%}", f"{(fat_scen - fat_all) * 100:+.2f} pts vs all collisions",
-                  delta_color="inverse", help="Share of the matching collisions that were Fatal.")
+    overall, scen = acc["Severe"].mean(), f["Severe"].mean()
+    fat_all, fat_scen = (acc["Severity"] == 1).mean(), (f["Severity"] == 1).mean()
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Matching collisions", f"{len(f):,}", f"{len(f) / len(acc):.1%} of the sample", delta_color="off")
+    m2.metric("Fatal + Serious share", pct(scen), f"{(scen - overall) * 100:+.1f} pts vs all collisions",
+              delta_color="inverse", help="Higher than average is shown in red.")
+    m3.metric("Fatal share", f"{fat_scen:.1%}", f"{(fat_scen - fat_all) * 100:+.2f} pts vs all collisions",
+              delta_color="inverse")
 
-        left, right = st.columns(2)
-
-        def share(d):
-            return d["Severity Label"].value_counts(normalize=True).reindex(SEV_ORDER).fillna(0).values
-
-        mix = pd.DataFrame({"Severity": SEV_ORDER, "Your scenario": share(f), "All collisions": share(acc)}).melt(
-            id_vars="Severity", var_name="Group", value_name="Share")
-        show(style(px.bar(mix, x="Severity", y="Share", color="Group", barmode="group",
-                          color_discrete_sequence=[ORANGE, GREY], category_orders={"Severity": SEV_ORDER},
-                          title="Severity mix: your scenario vs all collisions")
-                   .update_yaxes(tickformat=".0%", title="Share of collisions")), left)
-
-        hr = f.groupby("Hour").size().reindex(range(24), fill_value=0).reset_index(name="Collisions")
-        show(style(px.area(hr, x="Hour", y="Collisions", color_discrete_sequence=[CYAN],
-                           title="Collisions by hour in this scenario")
-                   .update_xaxes(title="Hour of day (0 = midnight)")), right)
-
-        fmap = uk_map(f, 380, "Where the matching collisions happened (sample of the points)")
-        if fmap is not None:
-            show(fmap)
-
-
-def training():
-    with keyed("page_training"):
-        hero("MODEL TRAINING", "How the models were built",
-             "Everything on this page comes from the training data only (out-of-fold predictions), "
-             "so the test data stays completely unseen.")
-        callout(f"<b>In plain words:</b> four AI models studied thousands of past collisions. Each was tried with five "
-                f"ways of handling the rare severe cases and checked fairly. The model kept for this dashboard is "
-                f"<b>{html.escape(best_model)}</b> with <b>{html.escape(best_method)}</b> and a decision rule. This is "
-                "the technical page; <i>Predict Severity</i> is the simple one.")
-        glossary()
-
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Final model", best_model, help=f"With {best_method} and the decision rule.")
-        c2.metric("Balanced score (F1)", pct(pcv["Macro_F1"]), help=HELP["f1"])
-        c3.metric("Average catch rate (recall)", pct(pcv["Macro_recall"]), help=HELP["recall"])
-        n_train = SETTINGS.get("train_records")
-        c4.metric("Training collisions", f"{int(n_train):,}" if n_train else "n/a",
-                  help="Collisions used to train the models. The other 20% were kept as the unseen test set.")
-
-        st.markdown(
-            '<div class="steps">'
-            '<div class="step"><b>1 Clean</b><span>Remove duplicates and details only known after the collision</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>2 Select</b><span>Keep the 20 most useful pieces of information</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>3 Balance</b><span>Compare five ways of handling the rare severe levels</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>4 Tune</b><span>Try many settings, then set a decision rule</span></div><div class="arrow">➜</div>'
-            '<div class="step"><b>5 Choose</b><span>Pick the model by recall and F1 on training data</span></div>'
-            '</div>', unsafe_allow_html=True)
-
-        fat_share = (acc["Severity"] == 1).mean()
-        if best_method == "Class weights":
-            how = ("The final model uses <b>class weights</b>: no records are added or removed, the rare levels simply "
-                   "count more when the model learns.")
-        elif best_method == "No balancing":
-            how = "The final model uses <b>no balancing</b>; the decision rule below does the work of favouring rare levels."
+    st.markdown(f"### Map: {area}")
+    if has("latitude") and has("longitude"):
+        o1, o2 = st.columns([3, 2])
+        show_sev = o1.multiselect("Show on the map", SEV_ORDER, default=["Fatal", "Serious"],
+                                  help="Slight collisions are very many, so they are hidden at first.")
+        mode = o2.radio("Map type", ["Dots", "Heat map"], horizontal=True,
+                        help="Dots = each collision. Heat map = where collisions are most concentrated.")
+        if not show_sev:
+            st.info("Choose at least one severity level to see the map.")
         else:
-            how = (f"The final model uses <b>{html.escape(best_method)}</b>: synthetic examples of the rare levels were "
-                   "created in the training data only.")
-        callout(f"<b>Why balance the data?</b> Fatal collisions are only {fat_share:.1%} of the records, so a model can "
-                f"ignore them and still look accurate. {how} The test data was left untouched.")
+            fig, shown, total = collision_map(f, show_sev, mode)
+            if fig is None:
+                st.info("No collisions with a map position match these choices.")
+            else:
+                show(fig, config={"scrollZoom": True, "displaylogo": False,
+                                  "modeBarButtonsToRemove": ["select2d", "lasso2d"]})
+                st.caption("Scroll or pinch to zoom, drag to move. "
+                           + (f"Showing {shown:,} of {total:,} matching collisions (every Fatal one is shown)."
+                              if (shown < total and mode == "Dots") else f"{total:,} collisions with a map position."))
+    else:
+        st.info("The data has no map positions (latitude and longitude).")
 
-        left, right = st.columns(2)
-        if bal_raw is not None:
-            bal = bal_raw.rename(columns={bal_raw.columns[0]: "Severity"})
-            bal = bal.melt(id_vars="Severity", var_name="Stage", value_name="Records")
-            show(style(px.bar(bal, x="Severity", y="Records", color="Stage", barmode="group",
-                              category_orders={"Severity": SEV_ORDER},
-                              color_discrete_sequence=[GREY, CYAN, GREEN],
-                              title="Training collisions per level under each balancing option")), left)
-        else:
-            cnt = acc["Severity Label"].value_counts().reindex(SEV_ORDER).reset_index()
-            cnt.columns = ["Severity", "Collisions"]
-            show(style(px.bar(cnt, x="Severity", y="Collisions", color="Severity", color_discrete_map=SEV_COLOR,
-                              title="Collisions per severity level")), left)
+    left, right = st.columns(2)
 
-        cvp = CT.copy()
-        cvp["Model"] = pd.Categorical(cvp["Model"], MODELS, ordered=True)
-        show(style(px.bar(cvp.sort_values("Model"), x="Model", y="Macro_F1", color="Method", barmode="group",
-                          color_discrete_map=METHOD_COLOR,
-                          title="Balanced score (macro F1) per model and balancing option, training data")
-                   .update_yaxes(tickformat=".0%", title="Macro F1 (out-of-fold)")), right)
+    def share(d):
+        return d["Severity Label"].value_counts(normalize=True).reindex(SEV_ORDER).fillna(0).values
 
-        st.markdown("### Model scoreboard")
-        board = CT.copy()
-        board["Model · balancing option"] = board["Model"] + " · " + board["Method"]
-        board.loc[(board["Model"] == best_model) & (board["Method"] == best_method),
-                  "Model · balancing option"] += "  ★"
-        board = board.sort_values("Selection", ascending=False)
-        rank = int(np.where((board["Model"] == best_model) & (board["Method"] == best_method))[0][0]) + 1
-        board = board.set_index("Model · balancing option")[["Accuracy", "Macro_precision", "Macro_recall", "Macro_F1",
-                                                              "MCC", "Selection"]]
-        board.columns = ["Accuracy", "Precision", "Recall", "F1", "MCC", "Overall score"]
-        html_table(board, {"MCC": "{:.3f}", "*": "{:.1%}"}, highlight_max=True)
-        st.caption(f"Overall score = average of recall and F1 after the decision rule (training data, out-of-fold). "
-                   f"★ marks the dashboard model; it ranks #{rank} of {len(board)} on this score. "
-                   "Differences of about 0.002 or less are ties. Precision, recall and F1 are averaged over the three levels.")
-
-        dr = SETTINGS.get("decision_rule", {})
-        w = dr.get("weights_fatal_serious_slight") or [pcv["Wf"], pcv["Ws"], 1.0]
-        floor = dr.get("accuracy_floor", 0.75)
-        callout(f"<b>Decision rule:</b> before choosing a level, the model's score for Fatal is multiplied by "
-                f"<b>{w[0]:.2f}</b>, Serious by <b>{w[1]:.2f}</b> and Slight by 1.00. The weights were tuned on training "
-                f"data only and must keep accuracy at or above {floor:.0%}. A weight below 1 gives fewer alerts for that "
-                "level and higher accuracy; above 1 gives more alerts.")
-
-        if imp is not None and (imp["Model"] == best_model).any():
-            top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(10).iloc[::-1].copy()
-            top["Feature"] = top["Feature"].map(fname)
-            show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color="Importance",
-                              color_continuous_scale=ACCENT_SCALE,
-                              title=f"Features {best_model} relies on (top 10)")
-                       .update_xaxes(tickformat=".0%", title="Share of the model's decisions")
-                       .update_coloraxes(showscale=False), 400))
-            first = top.iloc[-1]
-            callout(f"💡 <b>{html.escape(str(first['Feature']))}</b> is the strongest signal, about "
-                    f"{pct(first['Importance'])} of the model's decisions. This shows what the model relies on, not what "
-                    "causes a severe collision. Importance of this kind tends to favour numbers with many split points "
-                    "(hour, day, month, driver ages) over categories.")
+    mix = pd.DataFrame({"Severity": SEV_ORDER, "Your choice": share(f), "All collisions": share(acc)}).melt(
+        id_vars="Severity", var_name="Group", value_name="Share")
+    show(style(px.bar(mix, x="Severity", y="Share", color="Group", barmode="group",
+                      color_discrete_sequence=[ACCENT, GREY], category_orders={"Severity": SEV_ORDER},
+                      title="Severity mix: your choice vs all collisions")
+               .update_yaxes(tickformat=".0%", title="Share of collisions")), left)
+    hr = f.groupby("Hour").size().reindex(range(24), fill_value=0).reset_index(name="Collisions")
+    show(style(px.area(hr, x="Hour", y="Collisions", color_discrete_sequence=[ACCENT], title="Collisions by hour of day")
+               .update_xaxes(title="Hour of day (0 = midnight)")), right)
 
 
-def class_table(p, pcol):
-    """Precision / recall / F1 / support per severity level for the predictions in column `pcol` (filters applied)."""
-    rows = []
-    for k in (1, 2, 3):
-        actual, said = (p["Actual_Severity"] == k), (p[pcol] == k)
-        tp, n_act, n_said = int((actual & said).sum()), int(actual.sum()), int(said.sum())
-        rec = tp / n_act if n_act else np.nan
-        prec = tp / n_said if n_said else np.nan
-        f1 = 2 * prec * rec / (prec + rec) if (n_act and n_said and (prec + rec) > 0) else (0.0 if n_act else np.nan)
-        rows.append({"Severity": SEV_LABEL[k], "Precision": prec, "Recall": rec, "F1": f1, "Support": n_act})
-    return pd.DataFrame(rows)
-
-
-def results():
-    with keyed("page_test"):
-        hero("UNSEEN TEST DATA", "How well does it work on new collisions?",
-             "These collisions were never used to train the models. This is the honest measure of performance.")
-        callout("<b>In plain words:</b> 20% of the collisions were hidden from the models. We then asked the final model "
-                "to guess their severity and compared its guesses with what really happened. Below: how often it was "
-                "right, and where it struggled.")
-        glossary()
-
-        f1_, f2_ = st.columns(2)
-        forces_sel, years = [], []
-        if "police_force_label" in pred.columns:
-            forces_sel = f1_.multiselect("Show only these police force areas", sorted(pred["police_force_label"].dropna().unique()))
-        years = f2_.multiselect("Show only these years", sorted(pred["Year"].dropna().unique()))
-        p = pred.copy()
-        if forces_sel:
-            p = p[p["police_force_label"].isin(forces_sel)]
-        if years:
-            p = p[p["Year"].isin(years)]
-        if p.empty:
-            st.warning("No records match these filters.")
-            return
-
-        g, k = st.columns([1, 2])
-        acc_val = p["Best_Model_Correct"].mean() * 100
-        base = (p["Actual_Severity"] == 3).mean() * 100
-        gauge = go.Figure(go.Indicator(
-            mode="gauge+number", value=acc_val, number=dict(suffix="%", font=dict(size=44)),
-            title=dict(text="Overall accuracy", font=dict(size=16)),
-            gauge=dict(axis=dict(range=[0, 100]), bar=dict(color=CYAN), bgcolor=NEUTRAL,
-                       threshold=dict(line=dict(color=ORANGE, width=4), thickness=0.8, value=base))))
-        show(style(gauge, 300), g)
-        g.caption(f"Orange line ({base:.0f}%) = the score of a model that always guesses Slight. "
-                  "Accuracy alone can look good because most collisions are Slight, so also check the catch rate below.")
-
-        fatal = p[p["Actual_Severity"] == 1]
-        fat_hit = int((fatal["Best_Model_Predicted"] == 1).sum())
-        with k:
-            r1 = st.columns(3)
-            r1[0].metric("Test records (filtered)", f"{len(p):,}")
-            r1[1].metric("Average catch rate (recall)", pct(pb["Macro_recall"]), help=HELP["recall"])
-            r1[2].metric("Balanced score (F1)", pct(pb["Macro_F1"]), help=HELP["f1"])
-            r2 = st.columns(3)
-            r2[0].metric("Ranking quality (AUC)", f"{pb['ROC_AUC']:.2f}", help=HELP["auc"])
-            within = ((p["Best_Model_Predicted"] - p["Actual_Severity"]).abs() <= 1).mean()
-            r2[1].metric("Right or 1 level off", pct(within), help=HELP["within"])
-            r2[2].metric("Fatal collisions caught", pct(fat_hit / len(fatal)) if len(fatal) else "n/a",
-                         help=f"{fat_hit:,} of {len(fatal):,} real Fatal collisions in the filtered test data. "
-                              f"Only {pct(pb['Fatal_precision'])} of the model's Fatal alerts are real Fatal collisions.")
-            st.caption(f"Final model: {best_model} with {best_method}. Catch rate, F1 and ranking quality cover the full "
-                       "test set; the other figures follow the filters.")
-
-        left, right = st.columns(2)
-        cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
-        cmp_["Option"] = cmp_["Model"] + "<br>(" + cmp_["Method"] + ")"
-        for c in ("Accuracy", "Macro_recall", "Macro_F1", "ROC_AUC"):
-            cmp_[c] = pd.to_numeric(cmp_[c])
-        pl = cmp_.rename(columns={"Macro_recall": "Catch rate (recall)", "Macro_F1": "Balanced score (F1)",
-                                  "ROC_AUC": "Ranking quality (AUC)"})
-        pl = pl.melt(id_vars="Option", value_vars=["Accuracy", "Catch rate (recall)", "Balanced score (F1)",
-                                                   "Ranking quality (AUC)"], var_name="Score", value_name="Value")
-        show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
-                          color_discrete_sequence=[CYAN, ORANGE, GREEN, GREY],
-                          title="Model comparison on test data (best balancing option of each model)")
-                   .update_yaxes(range=[0, 1], tickformat=".0%", title="Score")), left)
-        left.caption(f"Always guessing Slight scores {pct(BASE_ACC)} accuracy but only {pct(BASE_F1)} balanced score (F1).")
-
-        model_pick = right.selectbox("Model for the two charts below", MODELS, index=MODELS.index(best_model)
-                                     if best_model in MODELS else 0)
-        pcol = model_pick.replace(" ", "_") + "_Predicted"
-        if pcol not in p.columns:
-            right.warning("This model's predictions are not in the exported file.")
-            return
-        mat = (pd.crosstab(p["Actual_Severity"], p[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0))
-        m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
-        m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
-        m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
-        show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
-                             labels=dict(x="What the model predicted", y="What really happened", color="Share"),
-                             title="Predicted vs what really happened (each row adds up to 100%)"), 380), right)
-
-        left, right = st.columns(2)
-        r = class_table(p, pcol)
-        r["Catch rate"] = pd.cut(r["Recall"].fillna(0), [-1, 0.5, 0.7, 2],
-                                 labels=["Low (under 50%)", "Medium (50-70%)", "Good (over 70%)"]).astype(str)
-        show(style(px.bar(r, x=r["Recall"].fillna(0), y="Severity", orientation="h", color="Catch rate",
-                          color_discrete_map={"Good (over 70%)": GREEN, "Medium (50-70%)": ORANGE, "Low (under 50%)": RED},
-                          category_orders={"Severity": SEV_ORDER[::-1]},
-                          title="How many real cases were caught, per severity")
-                   .update_xaxes(range=[0, 1], tickformat=".0%", title="Catch rate (recall)")), left)
-
-        ap = pd.DataFrame({"Severity": SEV_ORDER,
-                           "Actual": [int((p["Actual_Severity"] == k_).sum()) for k_ in (1, 2, 3)],
-                           "Predicted": [int((p[pcol] == k_).sum()) for k_ in (1, 2, 3)]})
-        ap = ap.melt(id_vars="Severity", var_name="Type", value_name="Collisions")
-        show(style(px.bar(ap, x="Severity", y="Collisions", color="Type", barmode="group",
-                          color_discrete_map={"Actual": GREY, "Predicted": CYAN},
-                          category_orders={"Severity": SEV_ORDER}, title="Actual vs predicted collisions per severity")), right)
-
-        left, right = st.columns(2)
-        if "police_force_label" in p.columns:
-            fa = (p.groupby("police_force_label").agg(n=("Best_Model_Correct", "size"), Accuracy=("Best_Model_Correct", "mean"))
-                  .reset_index().sort_values("n", ascending=False).head(15).sort_values("Accuracy"))
-            show(style(px.bar(fa, x="Accuracy", y="police_force_label", orientation="h", color_discrete_sequence=[CYAN],
-                              labels={"police_force_label": ""}, title="Accuracy in the 15 police force areas with most test records")
-                       .update_xaxes(range=[0, 1], tickformat=".0%")), left)
-        hr = p.dropna(subset=["Hour"]).groupby("Hour")["Best_Model_Correct"].mean().reset_index()
-        show(style(px.line(hr, x="Hour", y="Best_Model_Correct", markers=True, color_discrete_sequence=[CYAN],
-                           title="Accuracy by hour of day")
-                   .update_yaxes(range=[0, 1], tickformat=".0%", title="Accuracy")
-                   .update_xaxes(title="Hour of day (0 = midnight)")), right)
-
-        st.markdown("### Details per severity level")
-        detail = r.drop(columns=["Catch rate"]).set_index("Severity")
-        detail = detail.rename(columns={"Recall": "Recall (catch rate)", "Support": "Real cases in test data"})
-        html_table(detail, {"Precision": "{:.1%}", "Recall (catch rate)": "{:.1%}", "F1": "{:.1%}",
-                            "Real cases in test data": "{:,.0f}"})
-        st.caption("The model does best on the common Slight level. Fatal is the hardest to catch and to alert correctly "
-                   "because it is rare. The test set is 20% of the data and was never used in training.")
-
-def score_bars(classes, proba, base, top):
-    """Animated horizontal bars: the bar grows from 0; the thin mark shows how common the level is in the data."""
-    rows = []
-    for i, (c, p) in enumerate(zip(classes, proba)):
-        rows.append(
-            f'<div class="bar-row{" pick" if c == top else ""}"><div class="bar-top"><span>'
-            f'<span class="name">{SEV_LABEL[c]}</span><span class="desc">{SEV_PLAIN[c]}</span></span>'
-            f'<span class="val">{p:.0%}</span></div><div class="track">'
-            f'<div class="fill" style="--w:{p * 100:.1f}%;--d:{i * 0.12:.2f}s;background:{SEV_COLOR[SEV_LABEL[c]]}"></div>'
-            f'<div class="mark" style="left:{base[c] * 100:.1f}%" title="How common this level is in the data"></div>'
-            f'</div></div>')
-    st.markdown('<div class="bars">' + "".join(rows) + "</div>", unsafe_allow_html=True)
-
-
-
-
-# ================================================================= predict severity + future scenario
+# ================================================================= page 3: Predict
 TIME_FEATS = {"Hour", "Day", "Month", "Weekend", "Peak_Hour", "day_of_week", "Day_of_Week"}
 SPEED_LIMITS = [20, 30, 40, 50, 60, 70]
-# (label of the widget group, the predictors that belong in it)
-GROUPS = [
+GROUPS = [        # (title of the group, the predictors that belong in it)
     ("Where", ["police_force", "urban_or_rural_area", "trunk_road_flag"]),
     ("The road", ["first_road_class", "road_type", "speed_limit", "junction_detail", "junction_control",
                   "second_road_class", "pedestrian_crossing"]),
@@ -1128,20 +682,11 @@ GROUPS = [
     ("Who is involved", ["number_of_vehicles", "n_motorcycles", "n_pedal_cycles", "n_bus_coach",
                          "n_goods_vehicles", "youngest_driver_age", "oldest_driver_age", "pedestrian_involved"]),
 ]
-INT_WIDGETS = {  # label, min, max, default
+INT_WIDGETS = {   # min, max, default
     "number_of_vehicles": (1, 12, 2), "n_motorcycles": (0, 6, 0), "n_pedal_cycles": (0, 6, 0),
     "n_bus_coach": (0, 4, 0), "n_goods_vehicles": (0, 6, 0), "youngest_driver_age": (16, 100, 30),
     "oldest_driver_age": (16, 100, 45)}
-
-
-def missing_files(names):
-    return [n for n in names if not (Path(folder) / n).exists()]
-
-
-def need_files(names, what):
-    callout(f"<b>{what} needs {len(names)} more file(s)</b> in the data folder: "
-            + ", ".join(f"<code>{html.escape(n)}</code>" for n in names)
-            + ". They are created by the notebook (Cell D re-exports them for the final model).", warn=True)
+AUTO = "auto"
 
 
 def _patch_old_imputers(obj, _seen=None):
@@ -1163,7 +708,7 @@ def _patch_old_imputers(obj, _seen=None):
         _patch_old_imputers(k, _seen)
 
 
-@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner="Loading the trained model…")
 def load_model(folder, stamp):
     """stamp = modified time of the model files, so a re-exported model is picked up without restarting the app."""
     import joblib
@@ -1178,14 +723,15 @@ def load_model(folder, stamp):
 
 def load_for_page():
     """Load the saved model + settings, or show a clear message and return None."""
-    gone = missing_files([MODEL_FILE, SETTINGS_FILE])
+    gone = [n for n in (MODEL_FILE, SETTINGS_FILE) if not (Path(folder) / n).exists()]
     if gone:
-        need_files(gone, "This page")
+        note("<b>This page needs more files</b> in the data folder: "
+             + ", ".join(f"<code>{html.escape(n)}</code>" for n in gone)
+             + ". The notebook creates them (Cell D re-exports them for the final model).", warn=True)
         return None
     try:
-        with loading("Loading the trained model…", "Waking up the prediction engine"):
-            stamp = max((Path(folder) / n).stat().st_mtime for n in (MODEL_FILE, SETTINGS_FILE))
-            return load_model(folder, stamp)
+        stamp = max((Path(folder) / n).stat().st_mtime for n in (MODEL_FILE, SETTINGS_FILE))
+        return load_model(folder, stamp)
     except Exception as e:      # usually a missing stats19_models.py or a library-version mismatch
         st.error("The saved model could not be loaded. Check that `stats19_models.py` is in the same folder as app.py "
                  "and that scikit-learn, xgboost (and lightgbm, imbalanced-learn) have the same versions as in the "
@@ -1223,14 +769,14 @@ def build_frame(cols, base_vals, times):
     return pd.DataFrame(rows, columns=cols).astype(float)
 
 
-def feature_widgets(prefix, cols, settings, skip=()):
-    """One widget per model predictor that is not date or hour. Returns {predictor: value}."""
+def feature_widgets(prefix, cols, settings):
+    """One input per model predictor that is not date or hour. Returns {predictor: value}.
+    Light conditions default to 'Automatic' (worked out from the date and hour)."""
     cat_opts = settings.get("categorical_options", {})
     ranges = settings.get("numeric_ranges", {})
     binary = set(settings.get("binary_features", []))
     vals = {}
-    todo = [f for f in cols if f not in TIME_FEATS and f not in skip]
-    placed = set()
+    todo = [f for f in cols if f not in TIME_FEATS]
     groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
     groups.append(("Other details", [f for f in todo if all(f not in fs for _, fs in GROUPS)]))
     for gi, (title, feats) in enumerate(groups):
@@ -1243,6 +789,11 @@ def feature_widgets(prefix, cols, settings, skip=()):
                     opts = [int(v) if float(v).is_integer() else float(v) for v in
                             (cat_opts.get(f) or sorted(acc[f].dropna().unique()))]
                     opts = sorted(opts, key=lambda v, f=f: code_label(f, v)) if f == "police_force" else sorted(opts)
+                    if f == "light_conditions":
+                        vals[f] = st.selectbox(label, [AUTO] + opts, index=0, key=key,
+                                               format_func=lambda v, f=f: "Automatic (from the date and hour)"
+                                               if v == AUTO else code_label(f, v))
+                        continue
                     mode = acc[f].mode().iloc[0] if (f in acc.columns and acc[f].notna().any()) else opts[0]
                     idx = opts.index(int(mode)) if int(mode) in opts else 0
                     vals[f] = float(st.selectbox(label, opts, index=idx, key=key,
@@ -1267,172 +818,220 @@ def feature_widgets(prefix, cols, settings, skip=()):
 
 def base_rates(classes):
     base = acc["Severity"].value_counts(normalize=True).reindex(classes).fillna(0)
-    fs = [c for c in classes if c <= 2]
-    return base, float(base[fs].sum())
+    return base, float(base[[c for c in classes if c <= 2]].sum())
 
 
-def uses_caption(cols):
-    st.caption("The model uses " + str(len(cols)) + " details: " + ", ".join(fname(c) for c in cols) + ".")
+def score_bars(classes, proba, base, top):
+    """Horizontal bars: the bar is the model's score; the thin mark shows how common the level is in the data."""
+    rows = []
+    for c, p in zip(classes, proba):
+        rows.append(
+            f'<div class="bar-row"><div class="bar-top"><span><span class="name">{SEV_LABEL[c]}</span>'
+            f'<span class="desc">{SEV_PLAIN[c]}</span></span><span class="val">{p:.0%}</span></div>'
+            f'<div class="track"><div class="fill" style="width:{p * 100:.1f}%;background:{SEV_COLOR[SEV_LABEL[c]]}"></div>'
+            f'<div class="mark" style="left:{base[c] * 100:.1f}%" title="How common this level is in the data"></div>'
+            f'</div></div>')
+    st.markdown('<div class="bars">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+
+
+def risk_curve(x, y, base, xtitle, mark, title, xticks=None):
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name="Fatal + Serious score", line=dict(color=ACCENT, width=3),
+                             marker=dict(size=6), hovertemplate="%{x}: %{y:.0%}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[mark[0]], y=[mark[1]], mode="markers", name="Your choice",
+                             marker=dict(size=15, color=AMBER, line=dict(width=2, color="white")),
+                             hovertemplate="%{x}: %{y:.0%}<extra>Your choice</extra>"))
+    fig.add_hline(y=base, line_dash="dash", line_color="#8892a6",
+                  annotation_text=f"Usual share in the data ({base:.0%})", annotation_position="bottom right")
+    fig.update_yaxes(tickformat=".0%", title="Fatal + Serious score", rangemode="tozero")
+    fig.update_xaxes(title=xtitle, **({"tickmode": "array", "tickvals": xticks[0], "ticktext": xticks[1]} if xticks else {}))
+    fig.update_layout(title=title)
+    return style(fig, 340)
 
 
 def predictor():
-    with keyed("page_predict"):
-        hero("NEW COLLISION", "Predict the severity of a new collision",
-             "Describe a collision: where, when, the weather and the road. The final model, trained on thousands of "
-             "past collisions, shows which severity level the details point to.")
-        sev_legend()
+    page_header("Predict severity",
+                "Describe a collision, today or on a future date. The model shows which severity level the details "
+                "point to. Change any detail and the result updates straight away.")
+    loaded = load_for_page()
+    if loaded is None:
+        return
+    pipe, settings = loaded
+    cols = model_columns(pipe, settings)
+    model_name = settings.get("best_model", best_model)
+    balancing = settings.get("best_balancing", best_method)
 
-        loaded = load_for_page()
-        if loaded is None:
-            return
-        pipe, settings = loaded
-        cols = model_columns(pipe, settings)
-        model_name = settings.get("best_model", best_model)
-        balancing = settings.get("best_balancing", best_method)
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        st.markdown("### 1. Describe the situation")
+        when = st.date_input("Date", value=date.today(), key="pr_date", help="Any date, past or future.")
+        hour = st.slider("Hour of day", 0, 23, 17, key="pr_hour", help="0 = midnight, 17 = 5 pm")
+        vals = feature_widgets("pr", cols, settings)
 
-        left, right = st.columns([2, 3], gap="large")
-        with left:
-            st.markdown("#### 1. Describe the collision")
-            when = st.date_input("Date", value=date.today(), key="pr_date")
-            hour = st.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
-            vals = feature_widgets("pr", cols, settings)
+    auto_light = vals.get("light_conditions") == AUTO
+    fixed = {k: v for k, v in vals.items() if v != AUTO}
 
-        X = build_frame(cols, vals, [(when, hour, {})])
-        proba = pipe.predict_proba(X)[0]
-        classes = [int(c) for c in pipe.classes_]
-        top = int(pipe.predict(X)[0])                      # the decision rule is applied inside predict()
-        base, base_fs = base_rates(classes)
-        hi_score = float(sum(p_ for c, p_ in zip(classes, proba) if c <= 2))
+    def over(d, h):
+        return {"light_conditions": light_code(d, h)} if (auto_light and "light_conditions" in cols) else {}
 
-        with right:
-            st.markdown("#### 2. What the model expects")
-            a, b = st.columns(2)
-            insight(a, "Predicted level", SEV_LABEL[top], f"{SEV_PLAIN[top].capitalize()} · after the decision rule")
-            insight(b, "Leaning to Fatal or Serious", pct(hi_score),
-                    f"{'Above' if hi_score > base_fs else 'Below'} the usual {pct(base_fs)}")
-            score_bars(classes, proba, base, top)
-            st.caption("Bar = the model's score. Thin mark = how common that level is in the data. The predicted level "
-                       "also applies the decision rule, which can differ from the highest bar.")
-            callout("<b>Read with care:</b> these are scores, not real-world chances (the model learned with extra "
-                    "weight on the rare levels). Fatal is rare and the hardest to spot: on the test data "
-                    f"{pct(pb['Fatal_recall'])} of real Fatal collisions were caught and only {pct(pb['Fatal_precision'])} "
-                    "of Fatal alerts were real.", warn=True)
-            uses_caption(cols)
-        st.caption(f"Model: {model_name} with {balancing}")
+    X = build_frame(cols, fixed, [(when, hour, over(when, hour))])
+    proba = pipe.predict_proba(X)[0]
+    classes = [int(c) for c in pipe.classes_]
+    top = int(pipe.predict(X)[0])                      # the decision rule is applied inside predict()
+    base, base_fs = base_rates(classes)
+    hi_idx = [i for i, c in enumerate(classes) if c <= 2]
+    hi_score = float(sum(proba[i] for i in hi_idx))
 
+    with right:
+        st.markdown("### 2. What the model expects")
+        fact_cards([("Predicted level", SEV_LABEL[top], f"{SEV_PLAIN[top].capitalize()}", SEV_COLOR[SEV_LABEL[top]]),
+                    ("Leaning to Fatal or Serious", pct(hi_score),
+                     f"{'Above' if hi_score > base_fs else 'Below'} the usual {pct(base_fs)}", None)])
+        score_bars(classes, proba, base, top)
+        st.caption("Bar = the model's score for each level. Thin mark = how common that level is in the data.")
 
-# ---------------------------------------------------------------- future scenario
-def scenario_figure(x, y, base, title, xtitle, xticks=None):
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name="Fatal + Serious score",
-                             line=dict(color=ORANGE, width=3), marker=dict(size=7),
-                             hovertemplate="%{x}: %{y:.0%}<extra></extra>"))
-    fig.add_hline(y=base, line_dash="dash", line_color="#8892a6",
-                  annotation_text=f"Usual share in the data ({base:.0%})", annotation_position="bottom right")
-    fig.update_yaxes(tickformat=".0%", title="Leaning to Fatal or Serious", rangemode="tozero")
-    fig.update_xaxes(title=xtitle, **({"tickmode": "array", "tickvals": xticks[0], "ticktext": xticks[1]} if xticks else {}))
-    fig.update_layout(title=title)
-    return style(fig, 360)
-
-
-def scenario():
-    with keyed("page_scenario"):
-        hero("WHAT-IF", "Future scenario: how severe could a collision be?",
-             "Choose a future date and the conditions you expect. The final model scores the severity "
-             "for every hour of that day and for every month of the year.")
-        sev_legend()
-
-        loaded = load_for_page()
-        if loaded is None:
-            return
-        pipe, settings = loaded
-        cols = model_columns(pipe, settings)
-        model_name = settings.get("best_model", best_model)
-        balancing = settings.get("best_balancing", best_method)
-
-        callout("<b>Read with care:</b> the future is not known, so the conditions below are your own "
-                "<b>what-if assumptions</b>, not a forecast. The scores are not real-world chances (the model learned "
-                f"with extra weight on the rare levels). It learned from collisions recorded in {YEARS[0]}–{YEARS[1]} and "
-                "does not know about future changes in roads, vehicles or police reporting.", warn=True)
-
-        left, right = st.columns([2, 3], gap="large")
-        with left:
-            st.markdown("#### 1. Set the scenario")
-            when = st.date_input("Future date", value=date.today() + timedelta(days=365), min_value=date.today(),
-                                 key="sc_date", help="Pick any date from today onwards.")
-            hour = st.slider("Hour used for the year view", 0, 23, 17, key="sc_hour", help="0 = midnight, 17 = 5 pm")
-            vals = feature_widgets("sc", cols, settings, skip={"light_conditions"})
-            if "light_conditions" in cols:
-                st.caption("Light is set automatically from the date and hour (roughly the daylight in Great Britain).")
-
-        classes = [int(c) for c in pipe.classes_]
-        hi_idx = [i for i, c in enumerate(classes) if c <= 2]
-        base, base_fs = base_rates(classes)
-
-        def over(d, h):
-            return {"light_conditions": light_code(d, h)} if "light_conditions" in cols else {}
-
-        # ---- across the 24 hours of the chosen date
-        Xd = build_frame(cols, vals, [(when, h, over(when, h)) for h in range(24)])
-        day_proba = pipe.predict_proba(Xd)
-        day_hi = day_proba[:, hi_idx].sum(axis=1)
-        day_top = [int(c) for c in pipe.predict(Xd)]
-        peak = int(np.argmax(day_hi))
-        main = int(pd.Series(day_top).mode().iloc[0])
-
-        # ---- across the 12 months (15th of each month, at the chosen hour)
-        month_dates = [date(when.year, m, 15) for m in range(1, 13)]
-        Xy = build_frame(cols, vals, [(d, hour, over(d, hour)) for d in month_dates])
-        yr_hi = pipe.predict_proba(Xy)[:, hi_idx].sum(axis=1)
-        mnames = [d.strftime("%b") for d in month_dates]
-
-        with right:
-            st.markdown(f"#### 2. What the model expects on {when:%d %B %Y}")
-            a, b, c = st.columns(3)
-            insight(a, "Most common prediction", SEV_LABEL[main], f"{SEV_PLAIN[main].capitalize()} · across the 24 hours")
-            insight(b, "Leaning to Fatal or Serious", pct(float(day_hi.mean())),
-                    f"{'Above' if day_hi.mean() > base_fs else 'Below'} the usual {pct(base_fs)} · day average")
-            insight(c, "Highest-risk hour", f"{peak:02d}:00", f"Fatal + Serious score {pct(float(day_hi[peak]))}")
-            show(scenario_figure(list(range(24)), day_hi, base_fs, f"Across the day: {when:%d %B %Y}", "Hour of day (0 = midnight)",
-                                 xticks=(list(range(0, 24, 3)), [f"{h:02d}" for h in range(0, 24, 3)])))
-            show(scenario_figure(mnames, yr_hi, base_fs, f"Across the year {when.year} (15th of each month, {hour:02d}:00)", "Month"))
-
-        with st.expander("Hour-by-hour scores"):
-            tbl = pd.DataFrame(day_proba, columns=[SEV_LABEL[c] for c in classes])
-            tbl.insert(0, "Hour", [f"{h:02d}:00" for h in range(24)])
-            tbl["Predicted"] = [SEV_LABEL[c] for c in day_top]
-            tbl["Fatal + Serious"] = day_hi
-            html_table(tbl.set_index("Hour"), fmt={**{SEV_LABEL[c]: "{:.0%}" for c in classes}, "Fatal + Serious": "{:.0%}"})
-        with st.expander("ℹ️ How this page works"):
-            st.markdown(
-                f"- **Model:** {model_name} with {balancing}, the same trained model as the Predict Severity page.\n"
-                "- **Input:** the date sets the month, day and weekday; the hour and your assumed road, vehicle and "
-                "weather details are fed to the model exactly like a real collision record.\n"
-                "- **Output:** the model's score for each severity level. The chart shows the combined score for "
-                "Fatal + Serious against how common they are in the data (dashed line).\n"
-                "- **Limit:** it does not forecast how many collisions will happen and it does not know the future weather.")
-        uses_caption(cols)
-        st.caption(f"Model: {model_name} with {balancing}")
+        # how the score changes through the chosen day and through the chosen year
+        day_X = build_frame(cols, fixed, [(when, h, over(when, h)) for h in range(24)])
+        day_hi = pipe.predict_proba(day_X)[:, hi_idx].sum(axis=1)
+        months = [date(when.year, m, 15) for m in range(1, 13)]
+        yr_X = build_frame(cols, fixed, [(d, hour, over(d, hour)) for d in months])
+        yr_hi = pipe.predict_proba(yr_X)[:, hi_idx].sum(axis=1)
+        mnames = [d.strftime("%b") for d in months]
+        t_day, t_year = st.tabs(["Through the day", "Through the year"])
+        with t_day:
+            show(risk_curve(list(range(24)), day_hi, base_fs, "Hour of day (0 = midnight)", (hour, float(day_hi[hour])),
+                            f"Fatal + Serious score across {when:%d %B %Y}",
+                            xticks=(list(range(0, 24, 3)), [f"{h:02d}" for h in range(0, 24, 3)])))
+        with t_year:
+            show(risk_curve(mnames, yr_hi, base_fs, "Month", (mnames[when.month - 1], float(yr_hi[when.month - 1])),
+                            f"Fatal + Serious score across {when.year} (15th of each month, {hour:02d}:00)"))
+        note("<b>Read with care:</b> these are the model's scores, not real-world chances. Fatal collisions are rare "
+             f"and the hardest to spot: on unseen data the model caught {pct(pb['Fatal_recall'])} of real Fatal "
+             f"collisions, and {pct(pb['Fatal_precision'])} of its Fatal alerts were real. Future dates assume your "
+             "inputs; the model does not know the future weather or road changes.", warn=True)
+        st.caption(f"Model: {model_name} with {balancing} and a decision rule.")
 
 
-# ================================================================= navigation (real top menu)
-brand_bar()
+# ================================================================= page 4: Model Performance
+def class_table(p, pcol):
+    """Precision / recall / F1 / support per severity level for the predictions in column `pcol`."""
+    rows = []
+    for k in (1, 2, 3):
+        actual, said = (p["Actual_Severity"] == k), (p[pcol] == k)
+        tp, n_act, n_said = int((actual & said).sum()), int(actual.sum()), int(said.sum())
+        rec = tp / n_act if n_act else np.nan
+        prec = tp / n_said if n_said else np.nan
+        f1 = 2 * prec * rec / (prec + rec) if (n_act and n_said and (prec + rec) > 0) else (0.0 if n_act else np.nan)
+        rows.append({"Severity": SEV_LABEL[k], "Precision": prec, "Recall": rec, "F1": f1, "Support": n_act})
+    return pd.DataFrame(rows)
+
+
+def test_tab():
+    note("<b>In plain words:</b> 20% of the collisions were hidden from the model while it learned. We then asked it to "
+         "guess their severity and compared its guesses with what really happened.")
+    a, b, c, d = st.columns(4)
+    a.metric("Average catch rate", pct(pb["Macro_recall"]), f"{(pb['Macro_recall'] - BASE_RECALL) * 100:+.0f} pts vs always guessing Slight",
+             delta_color="off", help=HELP["recall"])
+    b.metric("Balanced score (F1)", pct(pb["Macro_F1"]), f"{(pb['Macro_F1'] - BASE_F1) * 100:+.0f} pts vs always guessing Slight",
+             delta_color="off", help=HELP["f1"])
+    c.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of Fatal alerts are real",
+             delta_color="off", help=HELP["fatal"])
+    d.metric("Overall accuracy", pct(pb["Accuracy"]), f"Always guessing Slight: {pct(BASE_ACC)}", delta_color="off", help=HELP["acc"])
+    st.caption(f"Final model: {best_model} with {best_method} and a decision rule. “Always guessing Slight” is right "
+               f"{pct(BASE_ACC)} of the time but never finds a Fatal or Serious collision, so accuracy alone is not the goal.")
+
+    left, right = st.columns(2)
+    mat = (pd.crosstab(pred["Actual_Severity"], pred["Best_Model_Predicted"]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0))
+    m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
+    m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
+    m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
+    show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=BLUE_SCALE, zmin=0, zmax=1,
+                         labels=dict(x="What the model predicted", y="What really happened", color="Share"),
+                         title="Predicted vs what really happened (each row = 100%)").update_coloraxes(showscale=False), 380), left)
+
+    cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
+    cmp_["Option"] = cmp_["Model"] + "<br>(" + cmp_["Method"] + ")"
+    for col in ("Macro_recall", "Macro_F1", "ROC_AUC"):
+        cmp_[col] = pd.to_numeric(cmp_[col])
+    pl = cmp_.rename(columns={"Macro_recall": "Catch rate", "Macro_F1": "Balanced score (F1)", "ROC_AUC": "Ranking quality (AUC)"})
+    pl = pl.melt(id_vars="Option", value_vars=["Catch rate", "Balanced score (F1)", "Ranking quality (AUC)"], var_name="Score", value_name="Value")
+    show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
+                      color_discrete_sequence=[ACCENT, AMBER, GREY], title="The four models on test data")
+               .update_yaxes(range=[0, 1], tickformat=".0%", title="Score").update_xaxes(title="")), right)
+
+    st.markdown("### Results per severity level")
+    r = class_table(pred, "Best_Model_Predicted").set_index("Severity")
+    r = r.rename(columns={"Recall": "Recall (catch rate)", "Support": "Real cases in test data"})
+    html_table(r, {"Precision": "{:.1%}", "Recall (catch rate)": "{:.1%}", "F1": "{:.1%}", "Real cases in test data": "{:,.0f}"})
+    st.caption("The model does best on the common Slight level. Fatal is the hardest to catch and to alert correctly because it is rare.")
+    with st.expander("What do these words mean?"):
+        st.markdown(
+            "- **Recall (catch rate):** of the real collisions at a level, how many the model spotted.\n"
+            "- **Precision:** when the model says a level, how often it is right.\n"
+            "- **F1 (balanced score):** one number that balances precision and recall.\n"
+            "- **AUC (ranking quality):** how well the model puts riskier cases above safer ones (0.5 = guessing, 1.0 = perfect).\n"
+            "- **Average:** every severity level counts equally, even the rare Fatal one.")
+
+
+def build_tab():
+    dr = SETTINGS.get("decision_rule", {})
+    w = dr.get("weights_fatal_serious_slight")
+    floor = dr.get("accuracy_floor", 0.75)
+    rule = (f" The decision rule multiplies the scores for Fatal by <b>{w[0]:.2f}</b> and Serious by <b>{w[1]:.2f}</b> "
+            f"before choosing a level, keeping accuracy at or above {floor:.0%}.") if w else ""
+    note(f"<b>In plain words:</b> four AI models were each tried with five ways of handling the rare severe collisions and "
+         f"compared on the training data only, so the test data stayed unseen. The best was <b>{html.escape(best_model)}</b> "
+         f"with <b>{html.escape(best_method)}</b>.{rule}")
+
+    cvp = CT.copy()
+    cvp["Model"] = pd.Categorical(cvp["Model"], MODELS, ordered=True)
+    show(style(px.bar(cvp.sort_values("Model"), x="Model", y="Macro_F1", color="Method", barmode="group",
+                      color_discrete_map=METHOD_COLOR, title="Balanced score (F1) of every model and balancing option, training data")
+               .update_yaxes(tickformat=".0%", title="Macro F1 (cross-validation)").update_xaxes(title="")))
+
+    with st.expander("See all scores"):
+        board = CT.copy()
+        board["Model · balancing option"] = board["Model"] + " · " + board["Method"]
+        board.loc[(board["Model"] == best_model) & (board["Method"] == best_method), "Model · balancing option"] += "  ★"
+        board = board.sort_values("Selection", ascending=False).set_index("Model · balancing option")[
+            ["Accuracy", "Macro_precision", "Macro_recall", "Macro_F1", "MCC", "Selection"]]
+        board.columns = ["Accuracy", "Precision", "Recall", "F1", "MCC", "Overall score"]
+        html_table(board, {"MCC": "{:.3f}", "*": "{:.1%}"}, highlight_max=True)
+        st.caption("★ = the model used in this dashboard. Overall score = average of recall and F1 (training data, "
+                   "cross-validation). Differences of about 0.002 or less are ties.")
+
+    if imp is not None and (imp["Model"] == best_model).any():
+        top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(10).iloc[::-1].copy()
+        top["Feature"] = top["Feature"].map(fname)
+        show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color="Importance", color_continuous_scale=BLUE_SCALE,
+                          title=f"What {best_model} pays most attention to (top 10)")
+                   .update_xaxes(tickformat=".0%", title="Share of the model's decisions").update_yaxes(title="")
+                   .update_coloraxes(showscale=False), 400))
+        st.caption("This shows what the model relies on, not what causes a severe collision.")
+
+
+def performance():
+    page_header("Model performance",
+                "How well does the model work, and how was it built? The first tab uses collisions it never saw "
+                "while learning, which is the honest test.")
+    t1, t2 = st.tabs(["Test results", "How the model was built"])
+    with t1:
+        test_tab()
+    with t2:
+        build_tab()
+
+
+# ================================================================= navigation: the menu on the LEFT
+brand()
 PAGES = [
     st.Page(overview, title="Overview", icon="🏠", url_path="overview", default=True),
-    st.Page(explorer, title="Risk Explorer", icon="🔎", url_path="explore"),
-    st.Page(training, title="Model Training", icon="🧠", url_path="training"),
-    st.Page(results, title="Test Results", icon="🎯", url_path="results"),
-    st.Page(predictor, title="Predict Severity", icon="🔮", url_path="predict"),
-    st.Page(scenario, title="Future Scenario", icon="📈", url_path="scenario"),
+    st.Page(explorer, title="Explore Risk", icon="🗺️", url_path="explore"),
+    st.Page(predictor, title="Predict", icon="🔮", url_path="predict"),
+    st.Page(performance, title="Model Performance", icon="📊", url_path="performance"),
 ]
 try:
-    nav = st.navigation(PAGES, position="top")
-except TypeError:  # Streamlit 1.36 - 1.45: menu goes to the sidebar (hamburger button on phones)
+    nav = st.navigation(PAGES, position="sidebar")
+except TypeError:           # Streamlit 1.36 - 1.45: the sidebar menu is already the default
     nav = st.navigation(PAGES)
+st.sidebar.caption("Tip: hover the ⓘ icons for a short explanation.")
 nav.run()
-
-st.markdown("---")
-st.caption("Data: DfT road safety data (STATS19), Great Britain, random sample · Severity = Fatal, Serious or Slight "
-           "as recorded by police · 4 machine-learning models compared (Random Forest, SVM, LightGBM, XGBoost) · "
-           "Python, scikit-learn, XGBoost, LightGBM, Streamlit")
-data_settings()

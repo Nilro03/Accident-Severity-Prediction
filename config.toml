@@ -1,0 +1,15 @@
+# AccidentIQ theme: ONE look for the whole dashboard (colours, font, left menu).
+# Keep this file at  .streamlit/config.toml  next to app.py, then restart the app.
+[theme]
+base = "light"
+primaryColor = "#1565C0"            # the blue used for buttons, sliders, links and the active menu item
+backgroundColor = "#F5F8FC"         # page background
+secondaryBackgroundColor = "#E8EFF8"  # left menu and input boxes
+textColor = "#1B2A3A"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"             # hides developer-only toolbar items
+
+[browser]
+gatherUsageStats = false
