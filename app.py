@@ -201,10 +201,12 @@ h1,h2,h3,h4{letter-spacing:-.02em;}
 .hero{position:relative;overflow:hidden;padding:30px 34px;border-radius:22px;margin-bottom:22px;
       background:linear-gradient(125deg,rgba(46,155,214,.22),rgba(34,176,125,.10) 60%,rgba(46,155,214,.06));
       border:1px solid rgba(46,155,214,.38);box-shadow:0 12px 34px var(--shadow);}
-.hero h1{font-size:clamp(1.7rem,3vw,2.5rem);margin:10px 0 8px;line-height:1.14;font-weight:800;padding:0;}
+.hero .hero-title{font-size:clamp(1.7rem,3vw,2.5rem);margin:10px 0 8px;line-height:1.14;font-weight:800;
+                  letter-spacing:-.02em;padding:0;}
 .hero p{font-size:1.02rem;margin:0;max-width:900px;line-height:1.6;opacity:.85;}
 .tag{display:inline-flex;align-items:center;font-size:.7rem;letter-spacing:1.4px;font-weight:700;color:var(--accent);
-     border:1px solid rgba(46,155,214,.55);border-radius:999px;padding:5px 11px;background:rgba(46,155,214,.08);}
+     text-transform:uppercase;border:1px solid rgba(46,155,214,.55);border-radius:999px;padding:5px 11px;
+     background:rgba(46,155,214,.08);}
 .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:8px;}
 
 /* Cards and metric blocks */
@@ -320,19 +322,107 @@ button:active{transform:scale(.98);}
   background: var(--tint) !important;
 }
 
+
+/* Overview: animated collision scene. One 9 s loop = one collision; the 27 s loop = Slight, Serious, Fatal. */
+@property --nw{syntax:'<integer>';initial-value:0;inherits:false;}
+@property --nt{syntax:'<integer>';initial-value:0;inherits:false;}
+.cnt{animation:countup 1.8s cubic-bezier(.2,.8,.2,1) .25s backwards;counter-reset:cw var(--nw) ct var(--nt);}
+.cnt::after{content:counter(cw);}
+.cnt.dec::after{content:counter(cw) "." counter(ct) "%";}
+.cnt{--nw:var(--tw,0);--nt:var(--tt,0);}
+@keyframes countup{from{--nw:0;--nt:0;}to{--nw:var(--tw,0);--nt:var(--tt,0);}}
+
+.scene{border-radius:22px;overflow:hidden;margin-bottom:22px;border:1px solid var(--line);box-shadow:0 12px 34px var(--shadow);
+       background:linear-gradient(180deg,rgba(15,23,42,.92),rgba(15,23,42,.98));color:#E5EDF7;}
+.scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
+.scene-head .big{font-size:2.1rem;font-weight:800;letter-spacing:-.02em;color:#5CC0F2;line-height:1;}
+.scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
+.stage{position:relative;height:196px;overflow:hidden;
+       background-image:radial-gradient(rgba(148,163,184,.16) 1px,transparent 1.2px);background-size:22px 22px;}
+.layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
+.road{position:absolute;left:0;right:0;bottom:0;height:44px;background:#0A101D;border-top:2px solid rgba(148,163,184,.35);}
+.road::after{content:"";position:absolute;left:0;right:0;top:20px;height:3px;
+             background:repeating-linear-gradient(90deg,rgba(226,232,240,.55) 0 26px,transparent 26px 50px);}
+.veh{position:absolute;bottom:41px;left:50%;width:108px;height:46px;}
+.veh.a{margin-left:-108px;animation:carA 9s infinite;}
+.veh.b{margin-left:-4px;animation:carB 9s infinite;}
+.car{position:relative;width:100%;height:100%;}
+.car.flip{transform:scaleX(-1);}
+.car .body{position:absolute;left:0;right:0;bottom:8px;height:24px;border-radius:10px 12px 6px 6px;background:var(--c);}
+.car .body::after{content:"";position:absolute;right:2px;top:6px;width:7px;height:6px;border-radius:2px;background:#FDE68A;
+                  box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
+.car .body::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:6px;border-radius:2px;background:#EF4444;}
+.car .cab{position:absolute;left:24px;width:56px;bottom:30px;height:18px;border-radius:12px 14px 2px 2px;background:var(--c);
+          filter:brightness(.9);}
+.car .cab::after{content:"";position:absolute;inset:4px 6px 0 6px;border-radius:8px 10px 0 0;background:rgba(15,23,42,.6);}
+.car .wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;
+         border:4px solid #64748B;}
+.car .wh.w1{left:14px;}.car .wh.w2{right:14px;}
+@keyframes carA{
+  0%{transform:translateX(-60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
+  40%{transform:translateX(0) rotate(0);}
+  46%{transform:translateX(-16px) rotate(-5deg);}
+  86%{transform:translateX(-16px) rotate(-5deg);opacity:1;}
+  95%,100%{transform:translateX(-16px) rotate(-5deg);opacity:0;}}
+@keyframes carB{
+  0%{transform:translateX(60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
+  40%{transform:translateX(0) rotate(0);}
+  46%{transform:translateX(16px) rotate(5deg);}
+  86%{transform:translateX(16px) rotate(5deg);opacity:1;}
+  95%,100%{transform:translateX(16px) rotate(5deg);opacity:0;}}
+@keyframes shake{0%,40%,46%,100%{transform:none;}41%{transform:translate(-5px,2px);}42%{transform:translate(5px,-2px);}
+                 43%{transform:translate(-3px,1px);}44%{transform:translate(2px,0);}}
+.spark{position:absolute;left:50%;bottom:68px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#FDE68A;
+       opacity:0;animation:spark 9s ease-out infinite;}
+@keyframes spark{0%,39.5%{opacity:0;transform:translate(0,0);}40%{opacity:1;}
+                 55%{opacity:0;transform:translate(var(--dx),var(--dy));}100%{opacity:0;}}
+.burst{position:absolute;left:50%;bottom:48px;width:130px;height:130px;margin-left:-65px;border-radius:50%;opacity:0;
+       background:radial-gradient(circle,var(--bc) 0%,transparent 68%);animation:burst 27s ease-out infinite;
+       animation-delay:var(--dl);}
+@keyframes burst{0%,13.2%{opacity:0;transform:scale(.1);}13.6%{opacity:.95;transform:scale(.5);}
+                 18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
+.badge{position:absolute;left:50%;bottom:122px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
+       padding:7px 14px;border-radius:999px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
+       background:rgba(15,23,42,.92);border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
+       animation:badge 27s infinite;animation-delay:var(--dl);}
+.badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
+.badge span{font-weight:500;opacity:.75;}
+@keyframes badge{0%,14%{opacity:0;transform:translate(-50%,10px) scale(.85);}16%{opacity:1;transform:translate(-50%,0) scale(1.06);}
+                 17.5%{transform:translate(-50%,0) scale(1);}29%{opacity:1;transform:translate(-50%,0);}
+                 31%,100%{opacity:0;transform:translate(-50%,-8px);}}
+.sev-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px 20px;}
+.sev{padding:12px 14px;border-radius:14px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.06);
+     animation:sevon 27s infinite;animation-delay:var(--dl);}
+.sev .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+.sev .nm{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.95rem;}
+.sev .nm i{width:10px;height:10px;border-radius:50%;background:var(--bc);}
+.sev .pc{font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;}
+.sev .ds{font-size:.8rem;opacity:.65;margin-top:2px;}
+.sev .track{height:8px;background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.25);margin-top:10px;}
+@keyframes sevon{0%,13%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}
+                 15%,29%{border-color:var(--bc);background:rgba(148,163,184,.14);}
+                 31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
+
 /* Page-in animation (each page has its own keyframe name so it replays when you switch pages) */
 __ANIM__
 
 @media(max-width:760px){
  .block-container{padding-left:1rem;padding-right:1rem;padding-top:4.6rem;}
  .hero{padding:22px 20px;border-radius:18px;}
- .hero h1{font-size:1.65rem;}
+ .hero .hero-title{font-size:1.65rem;}
  .hero p{font-size:.94rem;}
  .steps{flex-direction:column;}
  .arrow{transform:rotate(90deg);}
+ .sev-row{grid-template-columns:1fr;padding:14px 16px 16px;}
+ .scene-head{padding:16px 16px 0;}
+ .scene-head .big{font-size:1.7rem;}
+ .badge{bottom:116px;font-size:.8rem;}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important;}
- .fill{width:var(--w) !important;}}
+ .fill{width:var(--w) !important;}
+ .veh.a{transform:translateX(-16px) rotate(-5deg);}
+ .veh.b{transform:translateX(16px) rotate(5deg);}
+ .badge.first{opacity:1;transform:translate(-50%,0);}}
 </style>
 """
 
@@ -420,8 +510,44 @@ def html_table(df, fmt=None, highlight_max=False):
 
 
 def hero(tag, title, sub):
-    st.markdown(f'<div class="hero"><span class="tag">{tag}</span><h1>{title}</h1><p>{sub}</p></div>',
+    """Page header card (same on every page): small pill, big title, one-line explanation."""
+    st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p></div>',
                 unsafe_allow_html=True)
+
+
+def crash_scene(df):
+    """Animated collision scene for the Overview page. The numbers on it come from the data (share of each severity)."""
+    n = len(df)
+    share = df["Severity"].value_counts(normalize=True).reindex([3, 2, 1]).fillna(0)      # Slight, Serious, Fatal
+    big_n, big_unit = (round(n / 1000), "K") if n >= 10000 else (n, "")
+    sevs = []
+    for k, code in enumerate([3, 2, 1]):
+        v = round(float(share[code]) * 100, 1)
+        sevs.append(dict(label=SEV_LABEL[code], plain=SEV_PLAIN[code], color=SEV_COLOR[SEV_LABEL[code]],
+                         w=int(v), t=int(round((v - int(v)) * 10)), val=v, delay=f"{k * 9}s"))
+    badges = "".join(
+        f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}'
+        f'<span>{x["val"]:.1f}% of collisions</span></div>' for k, x in enumerate(sevs))
+    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in sevs)
+    sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
+                     for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
+    rows = "".join(
+        f'<div class="sev" style="--bc:{x["color"]};--dl:{x["delay"]}"><div class="top">'
+        f'<span class="nm"><i></i>{x["label"]}</span><span class="pc cnt dec" style="--tw:{x["w"]};--tt:{x["t"]}"></span>'
+        f'</div><div class="ds">{x["plain"]}</div>'
+        f'<div class="track"><div class="fill" style="--w:{min(x["val"], 100):.1f}%;--d:.3s;background:{x["color"]}"></div></div></div>'
+        for x in sevs)
+    st.markdown(
+        '<div class="scene">'
+        f'<div class="scene-head"><span class="big"><span class="cnt" style="--tw:{big_n}"></span>{big_unit}</span>'
+        '<span class="txt">real collisions analysed. Every one ends as Slight, Serious or Fatal.</span></div>'
+        f'<div class="stage"><div class="layer">{sparks}'
+        '<div class="veh a" style="--c:#2E9BD6"><div class="car"><div class="cab"></div><div class="body"></div>'
+        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
+        '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
+        '<div class="wh w1"></div><div class="wh w2"></div></div></div></div>'
+        f'{bursts}{badges}<div class="road"></div></div>'
+        f'<div class="sev-row">{rows}</div></div>', unsafe_allow_html=True)
 
 
 def section(title, sub=None):
@@ -859,8 +985,10 @@ def uk_map(df, mode="Points", height=480):
 
 def overview():
     with keyed("page_overview"):
-        header("Overview", "A quick look at the collision data. Use the map switches to see where collisions happen; "
-                           "the other pages let you filter, predict and check the model.")
+        hero("The data", "What the collision data shows",
+             "A quick look at the collision data. Use the map switches to see where collisions happen; "
+             "the other pages let you filter, predict and check the model.")
+        crash_scene(acc)
         sev_fs = (acc["Severity"] <= 2).mean()
         wx = risk_table(acc, "weather_conditions_label") if has("weather_conditions") else pd.DataFrame()
         k1, k2, k3, k4 = st.columns(4)
@@ -896,8 +1024,9 @@ def overview():
 
 def explorer():
     with keyed("page_explore"):
-        header("Explore", "Step 1: choose filters. Step 2: the map zooms to the matching collisions and the numbers update. "
-                          "Leave a filter empty to include everything.")
+        hero("Explore", "Find where and when collisions get serious",
+             "Step 1: choose filters. Step 2: the map zooms to the matching collisions and the numbers update. "
+             "Leave a filter empty to include everything.")
         c1, c2, c3, c4 = st.columns(4)
         forces_sel, weather_sel = [], []
         if has("police_force"):
@@ -1027,8 +1156,9 @@ def whatif_tab(pipe, settings, cols):
 
 def predictor():
     with keyed("page_predict"):
-        header("Predict", "Ask the model how severe a collision could be. Use the first tab for one collision "
-                          "and the second tab to explore a future date.")
+        hero("New accident", "Predict the severity of a new accident",
+             "Describe an accident: where, when, the weather and the road. The best model, trained on thousands of "
+             "past accidents, shows which severity level the details point to.")
         loaded = load_for_page()
         if loaded is None:
             return
@@ -1149,7 +1279,8 @@ def build_tab():
 
 def model_page():
     with keyed("page_model"):
-        header("Model", "How well the final model works on collisions it has never seen, and how it was built.")
+        hero("The model", "How well does the model work?",
+             "How well the final model works on collisions it has never seen, and how it was built.")
         t1, t2 = st.tabs(["How accurate is it?", "How was it built?"])
         with t1:
             test_tab()
