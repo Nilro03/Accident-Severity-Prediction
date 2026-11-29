@@ -1,0 +1,61 @@
+Model,Feature,Importance
+LightGBM,speed_limit,0.22302623397174454
+LightGBM,pedestrian_involved,0.12352685448310821
+LightGBM,number_of_vehicles,0.10781692696232521
+LightGBM,n_motorcycles,0.1044191148195848
+LightGBM,urban_or_rural_area,0.06732763734995517
+LightGBM,police_force,0.06017926822067476
+LightGBM,oldest_driver_age,0.059253509542678356
+LightGBM,Hour,0.047828434250192675
+LightGBM,light_conditions,0.042847281311304795
+LightGBM,second_road_class,0.03510658313683483
+LightGBM,road_type,0.034081281043507244
+LightGBM,n_pedal_cycles,0.030718457843091594
+LightGBM,first_road_class,0.028020492583883783
+LightGBM,youngest_driver_age,0.01735574072110178
+LightGBM,pedestrian_crossing,0.005519871649266479
+LightGBM,road_surface_conditions,0.005416787257880752
+LightGBM,Day,0.0028851952511974037
+LightGBM,Month,0.001903816077561047
+LightGBM,day_of_week,0.001774107102781341
+LightGBM,junction_detail,0.000992406421325254
+Random Forest,speed_limit,0.101527617847654
+Random Forest,urban_or_rural_area,0.08990307092933215
+Random Forest,oldest_driver_age,0.078463456588419
+Random Forest,pedestrian_involved,0.06945576456317679
+Random Forest,police_force,0.06928252867035475
+Random Forest,number_of_vehicles,0.06627404266036259
+Random Forest,n_motorcycles,0.06552493681305545
+Random Forest,Hour,0.06185630821093185
+Random Forest,youngest_driver_age,0.06080439666592918
+Random Forest,Day,0.04683761053124417
+Random Forest,light_conditions,0.04505064064143476
+Random Forest,first_road_class,0.037852984066262814
+Random Forest,second_road_class,0.03738034119019124
+Random Forest,Month,0.03606856766547498
+Random Forest,day_of_week,0.034742411233061356
+Random Forest,road_type,0.026316180568924166
+Random Forest,n_pedal_cycles,0.024484741484047935
+Random Forest,junction_detail,0.02002503298895731
+Random Forest,road_surface_conditions,0.014585638718703215
+Random Forest,pedestrian_crossing,0.013563727962482418
+XGBoost,police_force,0.308926249371647
+XGBoost,urban_or_rural_area,0.15126385947338886
+XGBoost,light_conditions,0.06432576716136128
+XGBoost,road_type,0.058571016642609657
+XGBoost,second_road_class,0.05758183280806429
+XGBoost,speed_limit,0.04896633952065469
+XGBoost,first_road_class,0.044127848645280694
+XGBoost,pedestrian_crossing,0.03883999693278673
+XGBoost,pedestrian_involved,0.03776942388292574
+XGBoost,road_surface_conditions,0.034177320909285124
+XGBoost,day_of_week,0.02903776346516437
+XGBoost,n_motorcycles,0.025539032569363646
+XGBoost,junction_detail,0.025150136456535018
+XGBoost,number_of_vehicles,0.021875321130590427
+XGBoost,n_pedal_cycles,0.014692326834041251
+XGBoost,oldest_driver_age,0.011767587300045552
+XGBoost,Hour,0.01139105356370992
+XGBoost,youngest_driver_age,0.006447078526957867
+XGBoost,Day,0.004960042214637936
+XGBoost,Month,0.004590002590950014

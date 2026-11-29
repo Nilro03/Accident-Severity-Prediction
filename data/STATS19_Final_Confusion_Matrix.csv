@@ -1,0 +1,10 @@
+Actual,Predicted,Count
+Fatal,Fatal,119
+Fatal,Serious,72
+Fatal,Slight,207
+Serious,Fatal,421
+Serious,Serious,1253
+Serious,Slight,3247
+Slight,Fatal,797
+Slight,Serious,2572
+Slight,Slight,21312
