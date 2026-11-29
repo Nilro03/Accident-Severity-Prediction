@@ -17,6 +17,7 @@ the folder of app.py itself, or the folder named in the environment variable STA
     STATS19_Feature_Importance.csv            optional (Model Training page)
     STATS19_Best_Model.joblib                 } needed by Predict Severity and Future Scenario
     STATS19_Streamlit_Model_Settings.json     }   (both re-exported by Cell D)
+    STATS19_Model_<Name>.joblib               optional, one per model (notebook Cell E): lets the Predict page switch models
 
 The dashboard follows the FINAL model chosen at the end of the notebook (Cell D: XGBoost + its best balancing
 option + decision rule). Nothing about the model is hard-coded: name, balancing option, decision-rule weights and
@@ -403,6 +404,58 @@ button:active{transform:scale(.98);}
                  15%,29%{border-color:var(--bc);background:rgba(148,163,184,.14);}
                  31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
 
+/* Scene extras: trees, traffic light (turns red at the crash), motorcycle riding past */
+.scenery{position:absolute;inset:0;}
+.tree{position:absolute;bottom:44px;width:64px;height:100px;transform-origin:50% 100%;animation:sway 5.5s ease-in-out infinite;}
+.tree.big{left:8%;}
+.tree.sm{left:23%;scale:.62;animation-delay:-2.2s;}
+.tree .trunk{position:absolute;left:50%;bottom:0;width:10px;height:50px;margin-left:-5px;border-radius:3px;
+             background:linear-gradient(90deg,#6B4A2E,#8A6140);}
+.tree .crown{position:absolute;left:50%;bottom:30px;width:48px;height:48px;margin-left:-24px;border-radius:50%;background:#2F9E6B;
+             box-shadow:-15px 12px 0 -3px #278A5C,15px 10px 0 -3px #3AB67C;}
+.tree .crown::after{content:"";position:absolute;left:9px;top:-16px;width:30px;height:30px;border-radius:50%;background:#3AB67C;}
+@keyframes sway{0%,100%{transform:rotate(-1.4deg);}50%{transform:rotate(1.4deg);}}
+.tlight{position:absolute;bottom:44px;left:70%;width:20px;height:100px;}
+.tlight .pole{position:absolute;left:50%;bottom:0;width:4px;height:70px;margin-left:-2px;background:#64748B;}
+.tlight .box{position:absolute;left:0;bottom:58px;width:20px;height:40px;box-sizing:border-box;border-radius:5px;background:#0B1220;
+             border:1px solid #475569;display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;}
+.lamp{display:block;width:9px;height:9px;border-radius:50%;opacity:.2;}
+.lamp.r{background:#EF4444;animation:lampR 9s infinite;}
+.lamp.y{background:#F59E0B;animation:lampY 9s infinite;}
+.lamp.g{background:#22B07D;animation:lampG 9s infinite;}
+@keyframes lampR{0%,38.9%{opacity:.2;box-shadow:none;}39%,91%{opacity:1;box-shadow:0 0 10px 3px rgba(239,68,68,.75);}92%,100%{opacity:.2;box-shadow:none;}}
+@keyframes lampY{0%,32%{opacity:.2;box-shadow:none;}33%,38.9%{opacity:1;box-shadow:0 0 10px 3px rgba(245,158,11,.75);}39%,100%{opacity:.2;box-shadow:none;}}
+@keyframes lampG{0%,32%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}33%,91%{opacity:.2;box-shadow:none;}
+                 92%,100%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}}
+.mc{position:absolute;bottom:2px;left:0;width:80px;height:52px;scale:.7;transform-origin:0 100%;animation:moto 9s linear infinite;}
+.mc .w{position:absolute;bottom:0;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:4px solid #CBD5E1;background:#0F172A;}
+.mc .w1{left:0;}.mc .w2{right:0;}
+.mc .eng{position:absolute;left:24px;bottom:9px;width:26px;height:11px;border-radius:3px;background:#475569;}
+.mc .tank{position:absolute;left:24px;bottom:20px;width:28px;height:13px;border-radius:9px 11px 3px 3px;background:#F59E0B;}
+.mc .seat{position:absolute;left:8px;bottom:22px;width:22px;height:5px;border-radius:3px;background:#1E293B;}
+.mc .fork{position:absolute;right:11px;bottom:11px;width:4px;height:28px;border-radius:2px;background:#CBD5E1;
+          transform:rotate(-22deg);transform-origin:50% 100%;}
+.mc .rider{position:absolute;left:16px;bottom:27px;width:16px;height:21px;border-radius:7px;background:#E2E8F0;
+           transform:rotate(18deg);transform-origin:50% 100%;}
+.mc .rider::before{content:"";position:absolute;left:4px;top:-12px;width:13px;height:13px;border-radius:50%;background:#EF4444;}
+.mc .rider::after{content:"";position:absolute;left:11px;top:6px;width:22px;height:5px;border-radius:3px;background:#E2E8F0;
+                  transform:rotate(24deg);transform-origin:0 50%;}
+.mc::after{content:"";position:absolute;right:3px;bottom:36px;width:6px;height:6px;border-radius:50%;background:#FDE68A;
+           box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
+@keyframes moto{0%{translate:-120px 0;}100%{translate:100vw 0;}}
+
+/* Predict page: best-model card + model switcher */
+.bestm{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:16px;
+       margin:0 0 12px;background:linear-gradient(90deg,rgba(34,176,125,.20),rgba(34,176,125,.05));border:1px solid rgba(34,176,125,.5);}
+.bestm .who{display:flex;align-items:center;gap:14px;}
+.bestm .star{width:42px;height:42px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-size:1.3rem;
+             color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(46,155,214,.3);}
+.bestm .nm{font-size:1.3rem;font-weight:800;line-height:1.2;letter-spacing:-.01em;}
+.bestm .sub{font-size:.84rem;opacity:.72;margin-top:2px;}
+.bestm .stats{display:flex;gap:26px;flex-wrap:wrap;}
+.bestm .st b{display:block;font-size:1.35rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.2;}
+.bestm .st span{font-size:.78rem;opacity:.7;}
+
 /* Page-in animation (each page has its own keyframe name so it replays when you switch pages) */
 __ANIM__
 
@@ -417,6 +470,10 @@ __ANIM__
  .scene-head{padding:16px 16px 0;}
  .scene-head .big{font-size:1.7rem;}
  .badge{bottom:116px;font-size:.8rem;}
+ .tlight{left:84%;}
+ .tree.big{left:3%;}
+ .tree.sm{left:17%;}
+ .bestm{padding:14px 16px;}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important;}
  .fill{width:var(--w) !important;}
@@ -515,6 +572,15 @@ def hero(tag, title, sub):
                 unsafe_allow_html=True)
 
 
+SCENERY = (
+    '<div class="scenery"><div class="tree big"><div class="trunk"></div><div class="crown"></div></div>'
+    '<div class="tree sm"><div class="trunk"></div><div class="crown"></div></div>'
+    '<div class="tlight"><div class="pole"></div><div class="box"><i class="lamp r"></i><i class="lamp y"></i>'
+    '<i class="lamp g"></i></div></div></div>')
+MOTORCYCLE = ('<div class="mc"><div class="w w1"></div><div class="w w2"></div><div class="eng"></div><div class="fork"></div>'
+              '<div class="tank"></div><div class="seat"></div><div class="rider"></div></div>')
+
+
 def crash_scene(df):
     """Animated collision scene for the Overview page. The numbers on it come from the data (share of each severity)."""
     n = len(df)
@@ -541,12 +607,12 @@ def crash_scene(df):
         '<div class="scene">'
         f'<div class="scene-head"><span class="big"><span class="cnt" style="--tw:{big_n}"></span>{big_unit}</span>'
         '<span class="txt">real collisions analysed. Every one ends as Slight, Serious or Fatal.</span></div>'
-        f'<div class="stage"><div class="layer">{sparks}'
+        f'<div class="stage">{SCENERY}<div class="layer">{sparks}'
         '<div class="veh a" style="--c:#2E9BD6"><div class="car"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
         '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div></div>'
-        f'{bursts}{badges}<div class="road"></div></div>'
+        f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
         f'<div class="sev-row">{rows}</div></div>', unsafe_allow_html=True)
 
 
@@ -1082,8 +1148,83 @@ def explorer():
                    .update_xaxes(title="Hour (0 = midnight)"), 320), right)
 
 
+# ---------------------------------------------------------------- model switcher (Predict page)
+def model_file(name):
+    return f"STATS19_Model_{name.replace(' ', '_')}.joblib"
+
+
+def available_models():
+    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook Cell E."""
+    ok = {}
+    for n in MODELS:
+        if n == best_model and (Path(folder) / MODEL_FILE).exists():
+            ok[n] = MODEL_FILE
+        elif (Path(folder) / model_file(n)).exists():
+            ok[n] = model_file(n)
+    return ok
+
+
+@st.cache_resource(show_spinner=False)
+def load_model_file(folder, file, stamp):
+    import joblib
+    for d in (Path(folder), HERE):
+        if str(d) not in sys.path:
+            sys.path.insert(0, str(d))
+    pipe = joblib.load(Path(folder) / file)
+    _patch_old_imputers(pipe)
+    return pipe
+
+
+def method_of(name):
+    return best_method if name == best_model else BESTM.get(name, "")
+
+
+def model_stats(name):
+    """Test-set scores of a model (its best balancing option, tuned decision rule)."""
+    return pick_row(T, name, method_of(name))
+
+
+def stats_html(r):
+    items = [("Balanced score (F1)", pct(r["Macro_F1"])), ("Fatal caught", pct(r["Fatal_recall"])),
+             ("Accuracy", pct(r["Accuracy"]))]
+    return '<div class="stats">' + "".join(f'<div class="st"><b>{v}</b><span>{k}</span></div>' for k, v in items) + "</div>"
+
+
+def choose_model(best_pipe):
+    """Best-model card, a selector right below it, and the model object to use. Returns (name, pipe)."""
+    st.markdown(
+        '<div class="bestm"><div class="who"><span class="star">★</span><div>'
+        f'<div class="nm">{html.escape(best_model)}</div>'
+        f'<div class="sub">Best model · {html.escape(best_method)} + decision rule · scores on unseen test data</div></div></div>'
+        f'{stats_html(pb)}</div>', unsafe_allow_html=True)
+    avail = available_models()
+    options = [m for m in MODELS if m in avail] or [best_model]
+    pick = st.radio("Model used for the prediction", options, horizontal=True, key="pred_model",
+                    index=options.index(best_model) if best_model in options else 0,
+                    format_func=lambda n: f"{n}  ★ best" if n == best_model else n,
+                    help="All four models learned from the same training data. Change the model to see how the result changes.")
+    missing = [m for m in MODELS if m not in avail]
+    if missing:
+        st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run Cell E in the notebook "
+                   "(it writes one .joblib file per model) and copy those files into the data folder.")
+    if pick == best_model or pick not in avail:
+        return best_model, best_pipe
+    try:
+        with loading(f"Loading {pick}…", "Switching the prediction engine"):
+            stamp = (Path(folder) / avail[pick]).stat().st_mtime
+            pipe = load_model_file(folder, avail[pick], stamp)
+    except Exception as e:
+        st.error(f"{pick} could not be loaded ({type(e).__name__}: {e}). Showing the best model instead.")
+        return best_model, best_pipe
+    r = model_stats(pick)
+    callout(f"You are viewing <b>{html.escape(pick)}</b> ({html.escape(method_of(pick))}), not the best model. Its scores on "
+            f"unseen test data: balanced score {pct(r['Macro_F1'])}, Fatal caught {pct(r['Fatal_recall'])}, accuracy "
+            f"{pct(r['Accuracy'])}. The best model is <b>{html.escape(best_model)}</b>.", warn=True)
+    return pick, pipe
+
+
 # ---------------------------------------------------------------- predict (single collision + future what-if)
-def predict_tab(pipe, settings, cols):
+def predict_tab(pipe, settings, cols, model_name=None):
     st.caption("Step 1: set the date, hour and details on the left. Step 2: read the result on the right; it updates as you change them.")
     left, right = st.columns([2, 3], gap="large")
     with left:
@@ -1098,12 +1239,12 @@ def predict_tab(pipe, settings, cols):
     hi_score = float(sum(p_ for c, p_ in zip(classes, proba) if c <= 2))
     with right:
         a, b = st.columns(2)
-        insight(a, "Predicted level", SEV_LABEL[top], SEV_PLAIN[top].capitalize())
+        insight(a, f"Predicted level · {html.escape(model_name or best_model)}", SEV_LABEL[top], SEV_PLAIN[top].capitalize())
         insight(b, "Leaning to Fatal or Serious", pct(hi_score),
                 f"{'Above' if hi_score > base_fs else 'Below'} the usual {pct(base_fs)}")
         score_bars(classes, proba, base, top)
         st.caption("Bar = the model's score. Thin mark = how common that level is in the data. These are scores, not "
-                   f"real-world chances. Fatal is the hardest level: only {pct(pb['Fatal_precision'])} of the model's "
+                   f"real-world chances. Fatal is the hardest level: only {pct(model_stats(model_name or best_model)['Fatal_precision'])} of the model's "
                    "Fatal alerts were real on the test data.")
 
 
@@ -1162,16 +1303,17 @@ def predictor():
         loaded = load_for_page()
         if loaded is None:
             return
-        pipe, settings = loaded
+        best_pipe, settings = loaded
+        chosen, pipe = choose_model(best_pipe)
         cols = model_columns(pipe, settings)
         t1, t2 = st.tabs(["Predict a collision", "What if: a future date"])
         with t1:
-            predict_tab(pipe, settings, cols)
+            predict_tab(pipe, settings, cols, chosen)
         with t2:
             whatif_tab(pipe, settings, cols)
         with st.expander("What the model uses"):
             st.write(", ".join(fname(c) for c in cols) + ".")
-        st.caption(f"Model: {settings.get('best_model', best_model)} with {settings.get('best_balancing', best_method)}.")
+        st.caption(f"Model used: {chosen} with {method_of(chosen)}." + ("" if chosen != best_model else " This is the best model."))
 
 
 # ---------------------------------------------------------------- model (test results + how it was built)
