@@ -2,7 +2,7 @@
 AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition
 5 pages: Overview, Explore, Predict, Policy, Model
 
-FYP: collision-severity prediction to support road-safety policy (MIROS, JPJ) and SDG 3.6 / SDG 11.2.
+FYP: collision-severity prediction to support road-safety policy and SDG 3.6 / SDG 11.2.
 
 Run:  streamlit run app.py
 Needs Streamlit >= 1.46 for the real top menu (older versions fall back to the sidebar menu).
@@ -1095,18 +1095,6 @@ def overview():
             k4.metric("Highest-risk weather", str(wx.index[0]),
                       f"{pct(wx.iloc[0]['risk'])} Fatal or Serious", delta_color="off",
                       help=f"Weather types with at least 100 collisions. Overall: {pct(sev_fs)}.")
-
-        section("Why this study matters", "Evidence that turns collision records into road-safety action")
-        a, b, c = st.columns(3)
-        glass(a, "🔬", "MIROS · research",
-              "Shows which conditions are most strongly linked to Fatal or Serious collisions, to guide evidence-based "
-              "safety studies and interventions.")
-        glass(b, "🚔", "JPJ · enforcement",
-              "Shows where and when severe collisions concentrate, so enforcement and licensing campaigns go where "
-              "they matter most.")
-        glass(c, "🚑", "Society · lives saved",
-              "Directs resources and emergency response to cut deaths and injuries, supporting SDG 3.6 and SDG 11.2. "
-              "See the Policy page for the details.")
 
         section("Where do collisions happen?")
         m1, m2 = st.columns([3, 2])
