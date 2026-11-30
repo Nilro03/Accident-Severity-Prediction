@@ -1068,8 +1068,7 @@ SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
 def overview():
     with keyed("page_overview"):
         hero("The data", "What the collision data shows",
-             "Where, when and in what conditions collisions turn Fatal or Serious. Built to support road-safety "
-             "decisions by agencies such as MIROS and JPJ.",
+             "Where, when and in what conditions collisions turn Fatal or Serious. Built to support road-safety ",
              chips=["DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", "SDG 3.6 · halve road deaths and injuries",
                     "SDG 11.2 · safe transport for all"])
 
