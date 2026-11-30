@@ -181,6 +181,7 @@ CSS = """
   --accent:#F2A900; --accent2:#38A3D8; --warn:#F59E0B;
   --card:rgba(128,128,128,.07); --line:rgba(128,128,128,.30); --tint:rgba(242,169,0,.15);
   --shadow:rgba(0,0,0,.12);
+  --road:rgba(128,128,128,.32); --amber-ink:#D99A00;
   --disp:'Barlow Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
@@ -189,6 +190,8 @@ CSS = """
     --card:color-mix(in srgb, currentColor 5%, transparent);
     --line:color-mix(in srgb, currentColor 18%, transparent);
     --tint:color-mix(in srgb, var(--accent) 16%, transparent);
+    --road:color-mix(in srgb, currentColor 17%, transparent);
+    --amber-ink:color-mix(in srgb, #F2A900 74%, currentColor);
   }
 }
 .stApp{background-image:radial-gradient(900px 420px at 100% -10%, rgba(242,169,0,.10), transparent 62%);
@@ -320,18 +323,18 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 @keyframes countup{from{--nw:0;--nt:0;}to{--nw:var(--tw,0);--nt:var(--tt,0);}}
 
 .scene{border-radius:6px;overflow:hidden;margin:6px 0 22px;border:1px solid rgba(242,169,0,.4);box-shadow:0 12px 34px var(--shadow);
-       background:linear-gradient(180deg,rgba(11,18,32,.96),rgba(11,18,32,.99));color:#E5EDF7;cursor:grab;
+       background:var(--card);cursor:grab;
        user-select:none;-webkit-user-select:none;}
 .scene:active{cursor:grabbing;}
 .scene:active *{animation-play-state:paused !important;}          /* hold the scene = freeze the frame */
 .scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
-.scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:#F2B632;line-height:1;}
+.scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:var(--amber-ink);line-height:1;}
 .scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
 .scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
 .stage{position:relative;height:196px;overflow:hidden;
-       background-image:radial-gradient(rgba(148,163,184,.16) 1px,transparent 1.2px);background-size:22px 22px;}
+       background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
 .layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
-.road{position:absolute;left:0;right:0;bottom:0;height:44px;background:#0A101D;border-top:2px solid rgba(148,163,184,.35);}
+.road{position:absolute;left:0;right:0;bottom:0;height:44px;background:var(--road);border-top:2px solid rgba(128,128,128,.55);}
 .road::after{content:"";position:absolute;left:0;right:0;top:20px;height:3px;
              background:repeating-linear-gradient(90deg,rgba(242,169,0,.7) 0 26px,transparent 26px 50px);}
 .veh{position:absolute;bottom:41px;left:50%;width:108px;height:46px;}
@@ -374,7 +377,8 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
                  18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
 .badge{position:absolute;left:50%;bottom:122px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
        padding:7px 14px;border-radius:3px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
-       background:rgba(11,18,32,.94);border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
+       background:var(--card);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+       border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
        animation:badge 27s infinite;animation-delay:var(--dl);}
 .badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
 .badge span{font-weight:500;opacity:.75;}
@@ -423,17 +427,17 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 @keyframes lampG{0%,32%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}33%,91%{opacity:.2;box-shadow:none;}
                  92%,100%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}}
 .mc{position:absolute;bottom:2px;left:0;width:80px;height:52px;scale:.7;transform-origin:0 100%;animation:moto 9s linear infinite;}
-.mc .w{position:absolute;bottom:0;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:4px solid #CBD5E1;background:#0F172A;}
+.mc .w{position:absolute;bottom:0;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:4px solid currentColor;background:#0F172A;}
 .mc .w1{left:0;}.mc .w2{right:0;}
 .mc .eng{position:absolute;left:24px;bottom:9px;width:26px;height:11px;border-radius:3px;background:#475569;}
 .mc .tank{position:absolute;left:24px;bottom:20px;width:28px;height:13px;border-radius:9px 11px 3px 3px;background:#F59E0B;}
-.mc .seat{position:absolute;left:8px;bottom:22px;width:22px;height:5px;border-radius:3px;background:#1E293B;}
-.mc .fork{position:absolute;right:11px;bottom:11px;width:4px;height:28px;border-radius:2px;background:#CBD5E1;
+.mc .seat{position:absolute;left:8px;bottom:22px;width:22px;height:5px;border-radius:3px;background:#475569;}
+.mc .fork{position:absolute;right:11px;bottom:11px;width:4px;height:28px;border-radius:2px;background:currentColor;
           transform:rotate(-22deg);transform-origin:50% 100%;}
-.mc .rider{position:absolute;left:16px;bottom:27px;width:16px;height:21px;border-radius:7px;background:#E2E8F0;
+.mc .rider{position:absolute;left:16px;bottom:27px;width:16px;height:21px;border-radius:7px;background:currentColor;
            transform:rotate(18deg);transform-origin:50% 100%;}
 .mc .rider::before{content:"";position:absolute;left:4px;top:-12px;width:13px;height:13px;border-radius:50%;background:#EF4444;}
-.mc .rider::after{content:"";position:absolute;left:11px;top:6px;width:22px;height:5px;border-radius:3px;background:#E2E8F0;
+.mc .rider::after{content:"";position:absolute;left:11px;top:6px;width:22px;height:5px;border-radius:3px;background:currentColor;
                   transform:rotate(24deg);transform-origin:0 50%;}
 .mc::after{content:"";position:absolute;right:3px;bottom:36px;width:6px;height:6px;border-radius:50%;background:#FDE68A;
            box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
@@ -451,10 +455,30 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .bestm .st b{display:block;font-family:var(--disp);font-size:1.7rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;}
 .bestm .st span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;opacity:.7;}
 
+/* Predict page: panel title, verdict card */
+.pn-title{font-family:var(--mono);font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;
+          margin:2px 0 8px;display:flex;align-items:center;gap:8px;}
+.pn-title::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--accent);}
+.verdict{display:grid;grid-template-columns:1.15fr 1fr;border:1px solid var(--line);border-left:6px solid var(--vc);
+         border-radius:4px;background:var(--card);margin:0 0 14px;overflow:hidden;}
+.verdict > div{padding:16px 20px;display:flex;flex-direction:column;gap:3px;}
+.verdict > div + div{border-left:2px dashed var(--line);}
+.v-lbl{font-family:var(--mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
+.v-big{font-family:var(--disp);font-size:3rem;font-weight:800;line-height:1;text-transform:uppercase;color:var(--vc);}
+.v-num{font-family:var(--disp);font-size:3rem;font-weight:800;line-height:1;color:var(--lc);}
+.v-sub{font-size:.88rem;opacity:.78;}
+.bestm.alt{border-left-color:var(--line);background:var(--card);}
+.bestm.alt .star{background:var(--line);color:inherit;}
+.bestm .nm small{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;font-weight:600;margin-left:8px;padding:2px 6px;
+                 border-radius:2px;vertical-align:middle;background:var(--accent);color:#111;}
+.bestm.alt .nm small{background:var(--line);color:inherit;}
+
 /* Page-in animation (each page has its own keyframe name so it replays when you switch pages) */
 __ANIM__
 
 @media(max-width:760px){
+ .verdict{grid-template-columns:1fr;}
+ .verdict > div + div{border-left:none;border-top:2px dashed var(--line);}
  .block-container{padding-left:1rem;padding-right:1rem;padding-top:4.6rem;}
  .hero{padding:24px 20px 36px;}
  .hero .hero-title{font-size:1.9rem;}
@@ -656,14 +680,19 @@ def pick_one(label, options, key, default):
 
 
 LOGO_SVG = (
-    "<svg xmlns='http://www.w3.org/2000/svg' width='190' height='40' viewBox='0 0 190 40'>"
-    "<rect x='2' y='2' width='36' height='36' rx='6' fill='#0B1220' stroke='#F2A900' stroke-width='2'/>"
-    "<path d='M20 8 L33 31 H7 Z' fill='#F2A900'/>"
-    "<rect x='18.8' y='16' width='2.4' height='8' fill='#0B1220'/><circle cx='20' cy='27.2' r='1.6' fill='#0B1220'/>"
-    "<text x='48' y='27' font-family='Barlow Condensed,Arial Narrow,Arial,sans-serif' font-size='22' font-weight='800' "
-    "fill='#7B8798' letter-spacing='1'>ACCIDENT</text>"
-    "<text x='134' y='27' font-family='Barlow Condensed,Arial Narrow,Arial,sans-serif' font-size='22' font-weight='800' "
-    "fill='#F2A900' letter-spacing='1'>IQ</text></svg>"
+    # Self-contained badge (dark plate) so it reads on both the light and the dark header. textLength fixes the text
+    # width, so the wordmark cannot overlap even when the browser has to use a fallback font inside an <img>.
+    "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='40' viewBox='0 0 200 40'>"
+    "<rect x='1' y='1' width='198' height='38' rx='8' fill='#0B1220' stroke='#F2A900' stroke-width='1.5'/>"
+    "<g transform='translate(24 20)'>"
+    "<rect x='-12' y='-12' width='24' height='24' rx='4' transform='rotate(45)' fill='#F2A900'/>"
+    "<rect x='-1.6' y='-7' width='3.2' height='8' rx='1.2' fill='#0B1220'/>"
+    "<circle cx='0' cy='5.2' r='1.9' fill='#0B1220'/></g>"
+    "<text x='46' y='27' font-family='Arial Narrow,Arial,Helvetica,sans-serif' font-size='20' font-weight='800' "
+    "fill='#F1F5F9' textLength='100' lengthAdjust='spacingAndGlyphs'>ACCIDENT</text>"
+    "<rect x='152' y='9' width='38' height='22' rx='4' fill='#F2A900'/>"
+    "<text x='171' y='26' text-anchor='middle' font-family='Arial Narrow,Arial,Helvetica,sans-serif' font-size='19' "
+    "font-weight='800' fill='#0B1220' textLength='24' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>"
 )
 
 
@@ -854,6 +883,8 @@ GROUPS = [
     ("Who is involved", ["number_of_vehicles", "n_motorcycles", "n_pedal_cycles", "n_bus_coach",
                          "n_goods_vehicles", "youngest_driver_age", "oldest_driver_age", "pedestrian_involved"]),
 ]
+GROUP_TAB = {"Where": "📍 Where", "The road": "🛣️ Road", "Conditions": "🌦️ Weather", "Who is involved": "🚗 Involved",
+             "Other details": "➕ Other"}
 INT_WIDGETS = {  # label, min, max, default
     "number_of_vehicles": (1, 12, 2), "n_motorcycles": (0, 6, 0), "n_pedal_cycles": (0, 6, 0),
     "n_bus_coach": (0, 4, 0), "n_goods_vehicles": (0, 6, 0), "youngest_driver_age": (16, 100, 30),
@@ -958,10 +989,12 @@ def feature_widgets(prefix, cols, settings, skip=()):
     todo = [f for f in cols if f not in TIME_FEATS and f not in skip]
     groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
     groups.append(("Other details", [f for f in todo if all(f not in fs for _, fs in GROUPS)]))
-    for gi, (title, feats) in enumerate(groups):
-        if not feats:
-            continue
-        with st.expander(title, expanded=(gi < 2)):
+    shown = [(t_, fs) for t_, fs in groups if fs]
+    if not shown:
+        return vals
+    tab_boxes = st.tabs([GROUP_TAB.get(t_, t_) for t_, _ in shown])
+    for tab_box, (title, feats) in zip(tab_boxes, shown):
+        with tab_box:
             for f in feats:
                 key, label = f"{prefix}_{f}", fname(f)
                 if f in cat_opts or (f in acc.columns and f not in INT_WIDGETS and f != "speed_limit" and f not in binary
@@ -995,10 +1028,6 @@ def base_rates(classes):
     base = acc["Severity"].value_counts(normalize=True).reindex(classes).fillna(0)
     fs = [c for c in classes if c <= 2]
     return base, float(base[fs].sum())
-
-
-def uses_caption(cols):
-    st.caption("The model uses " + str(len(cols)) + " details: " + ", ".join(fname(c) for c in cols) + ".")
 
 
 # ================================================================= pages
@@ -1226,12 +1255,8 @@ def stats_html(r):
 
 
 def choose_model(best_pipe):
-    """Best-model card, a selector right below it, and the model object to use. Returns (name, pipe)."""
-    st.markdown(
-        '<div class="bestm"><div class="who"><span class="star">★</span><div>'
-        f'<div class="nm">{html.escape(best_model)}</div>'
-        f'<div class="sub">Best model · {html.escape(best_method)} + decision rule · scores on unseen test data</div></div></div>'
-        f'{stats_html(pb)}</div>', unsafe_allow_html=True)
+    """Model picker + ONE card describing the model in use (name, balancing, test scores). Returns (name, pipe)."""
+    card = st.empty()                                   # filled below, once the choice is known (shown above the picker)
     avail = available_models()
     options = [m for m in MODELS if m in avail] or [best_model]
     pick = st.radio("Model used for the prediction", options, horizontal=True, key="pred_model",
@@ -1242,46 +1267,54 @@ def choose_model(best_pipe):
     if missing:
         st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run Cell E in the notebook "
                    "(it writes one .joblib file per model) and copy those files into the data folder.")
-    if pick == best_model or pick not in avail:
-        return best_model, best_pipe
-    try:
-        with loading(f"Loading {pick}…", "Switching the prediction engine"):
-            stamp = (Path(folder) / avail[pick]).stat().st_mtime
-            pipe = load_model_file(folder, avail[pick], stamp)
-    except Exception as e:
-        st.error(f"{pick} could not be loaded ({type(e).__name__}: {e}). Showing the best model instead.")
-        return best_model, best_pipe
-    r = model_stats(pick)
-    callout(f"You are viewing <b>{html.escape(pick)}</b> ({html.escape(method_of(pick))}), not the best model. Its scores on "
-            f"unseen test data: balanced score {pct(r['Macro_F1'])}, Fatal caught {pct(r['Fatal_recall'])}, accuracy "
-            f"{pct(r['Accuracy'])}. The best model is <b>{html.escape(best_model)}</b>.", warn=True)
-    return pick, pipe
+    name, pipe = best_model, best_pipe
+    if pick != best_model and pick in avail:
+        try:
+            with loading(f"Loading {pick}…", "Switching the prediction engine"):
+                stamp = (Path(folder) / avail[pick]).stat().st_mtime
+                pipe = load_model_file(folder, avail[pick], stamp)
+            name = pick
+        except Exception as e:
+            pipe = best_pipe
+            st.error(f"{pick} could not be loaded ({type(e).__name__}: {e}). Showing the best model instead.")
+    is_best = name == best_model
+    r = pb if is_best else model_stats(name)
+    badge = "Best model" if is_best else "Not the best model"
+    sub = (f"{html.escape(method_of(name))} + decision rule · scores on unseen test data"
+           + ("" if is_best else f" · best is {html.escape(best_model)}"))
+    card.markdown(
+        f'<div class="bestm{"" if is_best else " alt"}"><div class="who"><span class="star">{"★" if is_best else "◆"}</span><div>'
+        f'<div class="nm">{html.escape(name)}<small>{badge}</small></div><div class="sub">{sub}</div></div></div>'
+        f'{stats_html(r)}</div>', unsafe_allow_html=True)
+    return name, pipe
 
 
-# ---------------------------------------------------------------- predict (single collision + future what-if)
-def predict_tab(pipe, settings, cols, model_name=None):
-    st.caption("Step 1: set the date, hour and details on the left. Step 2: read the result on the right; it updates as you change them.")
-    left, right = st.columns([2, 3], gap="large")
-    with left:
-        when = st.date_input("Date", value=date.today(), key="pr_date")
-        hour = st.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
-        vals = feature_widgets("pr", cols, settings)
+def verdict_card(top, hi_score, base_fs):
+    """One card: predicted level + how far the Fatal/Serious score is from the usual share."""
+    above = hi_score > base_fs
+    st.markdown(
+        f'<div class="verdict" style="--vc:{SEV_COLOR[SEV_LABEL[top]]};--lc:{ORANGE if above else GREEN}">'
+        f'<div><span class="v-lbl">Predicted severity</span><span class="v-big">{SEV_LABEL[top]}</span>'
+        f'<span class="v-sub">{SEV_PLAIN[top].capitalize()}</span></div>'
+        f'<div><span class="v-lbl">Fatal or Serious score</span><span class="v-num">{pct(hi_score)}</span>'
+        f'<span class="v-sub">{"Above" if above else "Below"} the usual {pct(base_fs)}</span></div></div>',
+        unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- result views (both read the same inputs)
+def predict_tab(pipe, cols, vals, when, hour, model_name):
     X = build_frame(cols, vals, [(when, hour, {})])
     proba = pipe.predict_proba(X)[0]
     classes = [int(c) for c in pipe.classes_]
     top = int(pipe.predict(X)[0])                      # the decision rule is applied inside predict()
     base, base_fs = base_rates(classes)
     hi_score = float(sum(p_ for c, p_ in zip(classes, proba) if c <= 2))
-    with right:
-        a, b = st.columns(2)
-        insight(a, f"Predicted level · {html.escape(model_name or best_model)}", SEV_LABEL[top], SEV_PLAIN[top].capitalize())
-        insight(b, "Leaning to Fatal or Serious", pct(hi_score),
-                f"{'Above' if hi_score > base_fs else 'Below'} the usual {pct(base_fs)}")
-        score_bars(classes, proba, base, top)
-        st.caption("Bar = the model's score. Thin mark = how common that level is in the data. These are scores, not "
-                   f"real-world chances. Fatal is the hardest level: only {pct(model_stats(model_name or best_model)['Fatal_precision'])} of the model's "
-                   "Fatal alerts were real on the test data.")
-        callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
+    verdict_card(top, hi_score, base_fs)
+    st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
+    score_bars(classes, proba, base, top)
+    st.caption("Bar = the model's score. Thin mark = how common that level is in the data. These are scores, not real-world "
+               f"chances. On the test data only {pct(model_stats(model_name)['Fatal_precision'])} of the model's Fatal alerts were real.")
+    callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
 
 def scenario_figure(x, y, base, title, xtitle, xticks=None):
@@ -1297,16 +1330,10 @@ def scenario_figure(x, y, base, title, xtitle, xticks=None):
     return style(fig, 320)
 
 
-def whatif_tab(pipe, settings, cols):
-    st.caption("Choose a future date and the conditions you expect. These are your own assumptions, not a forecast: "
-               "the model learned from past collisions and does not know the future weather.")
-    left, right = st.columns([2, 3], gap="large")
-    with left:
-        when = st.date_input("Future date", value=date.today() + timedelta(days=365), min_value=date.today(), key="sc_date")
-        hour = st.slider("Hour used for the year chart", 0, 23, 17, key="sc_hour", help="0 = midnight, 17 = 5 pm")
-        vals = feature_widgets("sc", cols, settings, skip={"light_conditions"})
-        if "light_conditions" in cols:
-            st.caption("Light is set from the date and hour (roughly the daylight in Great Britain).")
+def whatif_tab(pipe, cols, vals, when, hour):
+    st.caption("Same details as on the left, tested across a whole day and a whole year. These are your own assumptions, not a "
+               "forecast: the model learned from past collisions and does not know future weather."
+               + (" Light is set from the date and hour here." if "light_conditions" in cols else ""))
     classes = [int(c) for c in pipe.classes_]
     hi_idx = [i for i, c in enumerate(classes) if c <= 2]
     base, base_fs = base_rates(classes)
@@ -1320,36 +1347,42 @@ def whatif_tab(pipe, settings, cols):
     month_dates = [date(when.year, m, 15) for m in range(1, 13)]
     Xy = build_frame(cols, vals, [(d, hour, over(d, hour)) for d in month_dates])
     yr_hi = pipe.predict_proba(Xy)[:, hi_idx].sum(axis=1)
-    with right:
-        a, b = st.columns(2)
-        insight(a, "Day average", pct(float(day_hi.mean())),
-                f"Fatal or Serious score · {'above' if day_hi.mean() > base_fs else 'below'} the usual {pct(base_fs)}")
-        insight(b, "Highest-risk hour", f"{peak:02d}:00", f"Score {pct(float(day_hi[peak]))}")
-        show(scenario_figure(list(range(24)), day_hi, base_fs, f"Across {when:%d %B %Y}", "Hour (0 = midnight)",
-                             xticks=(list(range(0, 24, 3)), [f"{h:02d}" for h in range(0, 24, 3)])))
-        show(scenario_figure([d.strftime("%b") for d in month_dates], yr_hi, base_fs,
-                             f"Across {when.year} (15th of each month, {hour:02d}:00)", "Month"))
+    a, b = st.columns(2)
+    insight(a, "Day average", pct(float(day_hi.mean())),
+            f"Fatal or Serious score · {'above' if day_hi.mean() > base_fs else 'below'} the usual {pct(base_fs)}")
+    insight(b, "Highest-risk hour", f"{peak:02d}:00", f"Score {pct(float(day_hi[peak]))}")
+    show(scenario_figure(list(range(24)), day_hi, base_fs, f"Across {when:%d %B %Y}", "Hour (0 = midnight)",
+                         xticks=(list(range(0, 24, 3)), [f"{h:02d}" for h in range(0, 24, 3)])))
+    show(scenario_figure([d.strftime("%b") for d in month_dates], yr_hi, base_fs,
+                         f"Across {when.year} (15th of each month, {hour:02d}:00)", "Month"))
 
 
 def predictor():
     with keyed("page_predict"):
         hero("New accident", "Predict the severity of a new accident",
-             "Describe an accident: where, when, the weather and the road. The best model, trained on thousands of "
-             "past accidents, shows which severity level the details point to and a suggested response.")
+             "Describe a collision on the left. The model shows which severity level the details point to "
+             "and a suggested response.")
         loaded = load_for_page()
         if loaded is None:
             return
         best_pipe, settings = loaded
         chosen, pipe = choose_model(best_pipe)
         cols = model_columns(pipe, settings)
-        t1, t2 = st.tabs(["Predict a collision", "What if: a future date"])
-        with t1:
-            predict_tab(pipe, settings, cols, chosen)
-        with t2:
-            whatif_tab(pipe, settings, cols)
-        with st.expander("What the model uses"):
-            st.write(", ".join(fname(c) for c in cols) + ".")
-        st.caption(f"Model used: {chosen} with {method_of(chosen)}." + ("" if chosen != best_model else " This is the best model."))
+        left, right = st.columns([2, 3], gap="large")
+        with left:
+            with st.container(border=True):
+                st.markdown('<div class="pn-title">1 · Describe the collision</div>', unsafe_allow_html=True)
+                c1, c2 = st.columns(2)
+                when = c1.date_input("Date", value=date.today(), key="pr_date")
+                hour = c2.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
+                vals = feature_widgets("pr", cols, settings)
+        with right:
+            st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
+            t1, t2 = st.tabs(["🔮 Prediction", "📈 What if: day and year"])
+            with t1:
+                predict_tab(pipe, cols, vals, when, hour, chosen)
+            with t2:
+                whatif_tab(pipe, cols, vals, when, hour)
 
 
 # ---------------------------------------------------------------- policy (turns the data into decisions)
