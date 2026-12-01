@@ -207,7 +207,7 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 .muted{opacity:.72;}
 
 /* Hero: dark asphalt panel, hazard stripe on top, lane marking along the bottom */
-.hero{position:relative;overflow:hidden;padding:36px 38px 44px;border-radius:6px;margin-bottom:22px;
+.hero{position:relative;overflow:hidden;padding:36px 38px 30px;border-radius:6px;margin-bottom:22px;
       background:linear-gradient(120deg,rgba(128,128,128,.14),rgba(128,128,128,.05));
       border:1px solid rgba(242,169,0,.55);box-shadow:0 14px 36px var(--shadow);}
 @supports (color: color-mix(in srgb, red 50%, blue)){
@@ -216,8 +216,6 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 }
 .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;
               background:repeating-linear-gradient(-45deg,#F2A900 0 12px,#0B1220 12px 24px);}
-.hero::after{content:"";position:absolute;left:0;right:0;bottom:16px;height:3px;opacity:.55;
-             background:repeating-linear-gradient(90deg,rgba(242,169,0,.8) 0 30px,transparent 30px 60px);}
 .hero .hero-title{font-family:var(--disp);font-size:clamp(2rem,3.6vw,3.2rem);text-transform:uppercase;
                   letter-spacing:.01em;line-height:1.02;font-weight:800;margin:16px 0 10px;padding:0;}
 .hero p{font-size:1.02rem;margin:0;max-width:880px;line-height:1.6;opacity:.82;}
