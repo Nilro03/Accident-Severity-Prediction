@@ -207,7 +207,7 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 .muted{opacity:.72;}
 
 /* Hero: dark asphalt panel, hazard stripe on top, lane marking along the bottom */
-.hero{position:relative;overflow:hidden;padding:36px 38px 44px;border-radius:6px;margin-bottom:22px;
+.hero{position:relative;overflow:hidden;padding:36px 38px 30px;border-radius:6px;margin-bottom:22px;
       background:linear-gradient(120deg,rgba(128,128,128,.14),rgba(128,128,128,.05));
       border:1px solid rgba(242,169,0,.55);box-shadow:0 14px 36px var(--shadow);}
 @supports (color: color-mix(in srgb, red 50%, blue)){
@@ -216,8 +216,6 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 }
 .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;
               background:repeating-linear-gradient(-45deg,#F2A900 0 12px,#0B1220 12px 24px);}
-.hero::after{content:"";position:absolute;left:0;right:0;bottom:16px;height:3px;opacity:.55;
-             background:repeating-linear-gradient(90deg,rgba(242,169,0,.8) 0 30px,transparent 30px 60px);}
 .hero .hero-title{font-family:var(--disp);font-size:clamp(2rem,3.6vw,3.2rem);text-transform:uppercase;
                   letter-spacing:.01em;line-height:1.02;font-weight:800;margin:16px 0 10px;padding:0;}
 .hero p{font-size:1.02rem;margin:0;max-width:880px;line-height:1.6;opacity:.82;}
@@ -1739,10 +1737,10 @@ def test_tab():
         st.warning("This model's predictions are not in the exported file.")
         return
 
-    # ---- row 1: confusion matrix | feature importance (fixed headings so the two charts always start on the same line)
+    # ---- row 1: confusion matrix | result for each severity level (both follow the selected model)
     a, b = st.columns(2)
     a.markdown("**Confusion matrix** (actual vs predicted)")
-    b.markdown("**Feature importance** (final model)")
+    b.markdown("**Result for each severity level**")
     mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
     m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
     m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
@@ -1750,20 +1748,29 @@ def test_tab():
     show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
                          labels=dict(x="Model said", y="What really happened"))
                .update_coloraxes(showscale=False), 320), a)
+    detail = class_table(pred, pcol)
+    detail["Level"] = detail["Severity"] + "<br>(" + detail["Support"].map(lambda v: f"{v:,.0f}") + " real)"
+    long = detail.rename(columns={"Recall": "Caught (recall)"}).melt(
+        id_vars="Level", value_vars=["Precision", "Caught (recall)", "F1"], var_name="Score", value_name="Value")
+    show(style(px.bar(long, x="Level", y="Value", color="Score", barmode="group",
+                      category_orders={"Level": list(detail["Level"])},
+                      color_discrete_sequence=[ORANGE, GREEN, CYAN])
+               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), b)
+    st.caption(f"Matrix: each row adds up to 100%, a strong diagonal means the model is right. Precision = when the model "
+               f"says a level, how often it is right. Caught = share of real cases found. 'Always Slight' would be "
+               f"{pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
+
+    # ---- row 2: feature importance | four models compared (neither changes with the selector)
+    c, d = st.columns(2)
+    c.markdown("**Feature importance** (final model)")
+    d.markdown("**Four models compared** (best option of each)")
     if imp is not None and (imp["Model"] == best_model).any():
         top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
         top["Feature"] = top["Feature"].map(fname)
         show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color_discrete_sequence=[CYAN])
-                   .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 320), b)
+                   .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 320), c)
     else:
-        b.info("The feature-importance file is not in the data folder.")
-    st.caption("Matrix: each row adds up to 100%, a strong diagonal means the model is right. Importance shows what the "
-               "model uses, not what causes a severe collision.")
-
-    # ---- row 2: four models compared | result for each severity level
-    c, d = st.columns(2)
-    c.markdown("**Four models compared** (best option of each)")
-    d.markdown("**Result for each severity level**")
+        c.info("The feature-importance file is not in the data folder.")
     cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
     cmp_["Option"] = cmp_["Model"]
     for col in ("Macro_recall", "Macro_F1", "ROC_AUC"):
@@ -1774,17 +1781,8 @@ def test_tab():
                  var_name="Score", value_name="Value")
     show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
                       color_discrete_sequence=[ORANGE, GREEN, CYAN])
-               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), c)
-    detail = class_table(pred, pcol)
-    detail["Level"] = detail["Severity"] + "<br>(" + detail["Support"].map(lambda v: f"{v:,.0f}") + " real)"
-    long = detail.rename(columns={"Recall": "Caught (recall)"}).melt(
-        id_vars="Level", value_vars=["Precision", "Caught (recall)", "F1"], var_name="Score", value_name="Value")
-    show(style(px.bar(long, x="Level", y="Value", color="Score", barmode="group",
-                      category_orders={"Level": list(detail["Level"])},
-                      color_discrete_sequence=[ORANGE, GREEN, CYAN])
                .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), d)
-    st.caption(f"Precision = when the model says a level, how often it is right. Caught = share of real cases found. "
-               f"'Always Slight' would be {pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
+    st.caption("Importance shows what the model uses, not what causes a severe collision.")
 
 
 def build_tab():
