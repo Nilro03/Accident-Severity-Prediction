@@ -48,8 +48,12 @@ import streamlit as st
 warnings.filterwarnings("ignore")
 
 # ================================================================= setup
-st.set_page_config(page_title="AccidentIQ - Collision Severity Prediction", page_icon="🚦", layout="wide",
-                   initial_sidebar_state="auto")
+try:
+    st.set_page_config(page_title="AccidentIQ - Collision Severity Prediction", page_icon=":material/traffic:",
+                       layout="wide", initial_sidebar_state="auto")
+except Exception:  # older Streamlit without material page icons
+    st.set_page_config(page_title="AccidentIQ - Collision Severity Prediction", layout="wide",
+                       initial_sidebar_state="auto")
 
 HERE = Path(__file__).parent
 
@@ -707,7 +711,7 @@ def brand_bar():
 
 
 def data_settings():
-    with st.expander("⚙️ Data settings"):
+    with st.expander("Data settings"):
         st.text_input("Folder with the CSV files exported from the notebook", key="folder")
 
 
@@ -883,8 +887,8 @@ GROUPS = [
     ("Who is involved", ["number_of_vehicles", "n_motorcycles", "n_pedal_cycles", "n_bus_coach",
                          "n_goods_vehicles", "youngest_driver_age", "oldest_driver_age", "pedestrian_involved"]),
 ]
-GROUP_TAB = {"Where": "📍 Where", "The road": "🛣️ Road", "Conditions": "🌦️ Weather", "Who is involved": "🚗 Involved",
-             "Other details": "➕ Other"}
+GROUP_TAB = {"Where": "Where", "The road": "Road", "Conditions": "Weather", "Who is involved": "Involved",
+             "Other details": "Other"}
 INT_WIDGETS = {  # label, min, max, default
     "number_of_vehicles": (1, 12, 2), "n_motorcycles": (0, 6, 0), "n_pedal_cycles": (0, 6, 0),
     "n_bus_coach": (0, 4, 0), "n_goods_vehicles": (0, 6, 0), "youngest_driver_age": (16, 100, 30),
@@ -1092,6 +1096,91 @@ def uk_map(df, mode="Points", height=480):
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+# Bar chart dimensions named in Chapter 3 (road type, light conditions, speed limit) plus weather
+BAR_DIMS = {"Road type": "road_type_label", "Light conditions": "light_conditions_label",
+            "Speed limit": "speed_limit", "Weather": "weather_conditions_label"}
+
+
+def severity_pie(df, height=320):
+    """Pie chart: proportion of each severity class."""
+    cnt = df["Severity Label"].value_counts().reindex(SEV_ORDER).fillna(0)
+    names = [f"{k}  {v / max(cnt.sum(), 1):.1%}" for k, v in cnt.items()]
+    fig = px.pie(names=names, values=cnt.values, hole=0.55, color=names,
+                 color_discrete_map={n: SEV_COLOR[k] for n, k in zip(names, cnt.index)})
+    fig.update_traces(textinfo="none", sort=False, direction="clockwise",
+                      hovertemplate="%{label}<br>%{value:,.0f} collisions<extra></extra>")
+    fig.add_annotation(text=f"<b>{int(cnt.sum()):,}</b><br>collisions", showarrow=False, font=dict(size=14))
+    fig = style(fig, height)
+    fig.update_layout(legend=dict(orientation="v", x=1.0, y=0.5, xanchor="left", title=None),
+                      margin=dict(l=10, r=10, t=10, b=10))
+    return fig
+
+
+def severity_by_category(df, label, min_n=100):
+    """Bar chart: Serious and Fatal share of collisions in each category (Slight is the remainder)."""
+    col = BAR_DIMS[label]
+    d = df[[col, "Severity"]].dropna().copy()
+    if col == "speed_limit":
+        d = d[d[col] > 0]
+        d["Group"] = d[col].astype(int).astype(str) + " mph"
+    else:
+        d["Group"] = d[col].astype(str)
+        d = d[d["Group"] != "Unknown"]
+    g = d.groupby("Group")["Severity"]
+    tab = pd.DataFrame({"Fatal": g.apply(lambda s: (s == 1).mean()), "Serious": g.apply(lambda s: (s == 2).mean()),
+                        "n": g.size()})
+    tab = tab[tab["n"] >= min_n]
+    if tab.empty:
+        return None
+    if col == "speed_limit":                                   # 20 mph at the top, in natural order
+        tab = tab.loc[sorted(tab.index, key=lambda x: int(x.split()[0]))]
+    else:                                                      # highest-risk group at the top
+        tab = tab.assign(tot=tab["Fatal"] + tab["Serious"]).sort_values("tot", ascending=False).drop(columns="tot")
+    long = tab.reset_index().melt(id_vars=["Group", "n"], value_vars=["Serious", "Fatal"],
+                                  var_name="Severity", value_name="Share")
+    fig = px.bar(long, x="Share", y="Group", color="Severity", orientation="h", barmode="stack",
+                 color_discrete_map={"Fatal": RED, "Serious": ORANGE}, custom_data=["n"],
+                 category_orders={"Group": list(tab.index), "Severity": ["Serious", "Fatal"]}, labels={"Group": ""})
+    fig.update_traces(hovertemplate="%{y}<br>%{fullData.name}: %{x:.1%}<br>%{customdata[0]:,} collisions<extra></extra>")
+    fig.update_xaxes(tickformat=".0%", title=None)
+    fig = style(fig, max(300, 110 + 34 * len(tab)))
+    fig.update_layout(legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom", title=None), margin=dict(l=14, r=14, t=40, b=14))
+    return fig
+
+
+def trend_chart(df, by, measure, height=330):
+    """Line chart: collisions, or the Fatal and Serious share, by year, month or hour."""
+    g = df.dropna(subset=[by]).groupby(by)["Severity"]
+    if measure == "Collisions":
+        t = g.size().rename("Collisions").reset_index()
+        fig = px.line(t, x=by, y="Collisions", markers=True, color_discrete_sequence=[CYAN])
+        fig.update_yaxes(title=None, rangemode="tozero")
+    else:
+        t = pd.DataFrame({"Fatal": g.apply(lambda s: (s == 1).mean()),
+                          "Serious": g.apply(lambda s: (s == 2).mean())}).reset_index()
+        fig = px.line(t.melt(id_vars=by, var_name="Severity", value_name="Share"), x=by, y="Share", color="Severity",
+                      markers=True, color_discrete_map=SEV_COLOR)
+        fig.update_yaxes(tickformat=".0%", title=None, rangemode="tozero")
+    if by == "Month":
+        fig.update_xaxes(tickmode="array", tickvals=list(range(1, 13)), ticktext=MONTHS, title=None)
+    elif by == "Hour":
+        fig.update_xaxes(dtick=3, title="Hour (0 = midnight)")
+    else:
+        years = sorted(df[by].dropna().unique())
+        fig.update_xaxes(title=None, tickmode="array", tickvals=years[::2])
+    return style(fig, height)
+
+
+def trend_controls(box, key, default="Year"):
+    """Two small radios (period, measure) shown above a trend chart. Returns (period, measure) or (None, None)."""
+    opts = [b for b in ("Year", "Month", "Hour") if has(b)]
+    if not opts:
+        return None, None
+    c1, c2 = box.columns(2)
+    by = c1.radio("Trend by", opts, index=opts.index(default) if default in opts else 0, horizontal=True, key=key + "_by")
+    measure = c2.radio("Measure", ["Severity share", "Collisions"], horizontal=True, key=key + "_measure")
+    return by, measure
 
 
 def overview():
@@ -1106,7 +1195,7 @@ def overview():
         with c1:
             choice = pick_one("Replay a collision of severity", ["All three", "Slight", "Serious", "Fatal"],
                               "scene_pick", "All three")
-        if c2.button("↻ Replay collision", key="scene_replay"):
+        if c2.button("Replay collision", key="scene_replay"):
             st.session_state["scene_n"] += 1
         st.caption("Click a severity to replay that collision once, or choose All three to loop them. "
                    "Click and hold the scene to freeze the frame.")
@@ -1114,15 +1203,25 @@ def overview():
             crash_scene(acc, SEV_CODE.get(choice))
 
         sev_fs = (acc["Severity"] <= 2).mean()
-        wx = risk_table(acc, "weather_conditions_label") if has("weather_conditions") else pd.DataFrame()
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Collisions analysed", f"{len(acc):,}", help=f"Random sample of DfT STATS19 records, {YEARS[0]}–{YEARS[1]}.")
         k2.metric("Fatal or Serious", pct(sev_fs), help="Share of collisions recorded as Fatal or Serious.")
-        k3.metric("Busiest hour", f"{int(acc['Hour'].value_counts().idxmax()):02d}:00")
-        if len(wx):
-            k4.metric("Highest-risk weather", str(wx.index[0]),
-                      f"{pct(wx.iloc[0]['risk'])} Fatal or Serious", delta_color="off",
-                      help=f"Weather types with at least 100 collisions. Overall: {pct(sev_fs)}.")
+        k3.metric("Model balanced score (F1)", pct(pb["Macro_F1"]), f"{(pb['Macro_F1'] - BASE_F1) * 100:+.0f} pts vs always Slight",
+                  help=f"{best_model} on the unseen test set. " + HELP["f1"])
+        k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
+                  delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
+
+        section("Severity and conditions", "Share of each severity class, and how severity differs between categories")
+        pie_box, bar_box = st.columns([2, 3])
+        show(severity_pie(acc), pie_box)
+        dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
+        if dims:
+            dim = bar_box.radio("Compare by", dims, horizontal=True, key="ov_dim")
+            fig_bar = severity_by_category(acc, dim)
+            if fig_bar is not None:
+                show(fig_bar, bar_box)
+                bar_box.caption("Serious and Fatal share of collisions in each group (Slight is the rest). "
+                                "Groups with at least 100 collisions.")
 
         section("Where do collisions happen?")
         m1, m2 = st.columns([3, 2])
@@ -1130,20 +1229,13 @@ def overview():
         mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
         uk_map(acc if level == "All" else acc[acc["Severity Label"] == level], mode)
 
-        left, right = st.columns(2)
-        with left:
-            section("When?", "Collisions by weekday and hour")
-            heat = (acc.groupby(["Weekday", "Hour"]).size().unstack(fill_value=0)
-                    .reindex(index=DAYS, columns=range(24), fill_value=0))
-            show(style(px.imshow(heat, aspect="auto", color_continuous_scale=HEAT_SCALE,
-                                 labels=dict(x="Hour (0 = midnight)", y="", color="Collisions")), 330))
-        with right:
-            if len(wx):
-                section("In what weather?", "Share of collisions that were Fatal or Serious")
-                wx8 = wx.head(8).iloc[::-1].reset_index()
-                show(style(px.bar(wx8, x="risk", y="weather_conditions_label", orientation="h",
-                                  color_discrete_sequence=[ORANGE], labels={"weather_conditions_label": ""})
-                           .update_xaxes(tickformat=".0%", title=None), 330))
+        section("Trends over time")
+        by, measure = trend_controls(st, "ov_trend")
+        if by:
+            show(trend_chart(acc, by, measure))
+            if by == "Year" and measure == "Severity share":
+                st.caption("The Serious share rises over the years while the Fatal share stays flat. This probably reflects "
+                           "changes in how injuries are recorded, not only a change on the road.")
 
 
 def explorer():
@@ -1189,26 +1281,18 @@ def explorer():
         mode = st.radio("Map style", ["Points", "Heat map"], horizontal=True)
         uk_map(f, mode)
 
-        left, right = st.columns(2)
-
-        def share(d):
-            return d["Severity Label"].value_counts(normalize=True).reindex(SEV_ORDER).fillna(0).values
-
-        mix = pd.DataFrame({"Severity": SEV_ORDER, "These filters": share(f), "All collisions": share(acc)}).melt(
-            id_vars="Severity", var_name="Group", value_name="Share")
-        left.markdown("**Severity mix**")
-        show(style(px.bar(mix, x="Severity", y="Share", color="Group", barmode="group",
-                          color_discrete_sequence=[ORANGE, GREY], category_orders={"Severity": SEV_ORDER})
-                   .update_yaxes(tickformat=".0%", title=None).update_xaxes(title=None), 320), left)
-        hr = f.groupby("Hour").size().reindex(range(24), fill_value=0).reset_index(name="Collisions")
-        right.markdown("**Collisions by hour**")
-        show(style(px.area(hr, x="Hour", y="Collisions", color_discrete_sequence=[CYAN])
-                   .update_xaxes(title="Hour (0 = midnight)"), 320), right)
+        left, right = st.columns([2, 3])
+        left.markdown("**Severity of the matching collisions**")
+        show(severity_pie(f, 300), left)
+        right.markdown("**Trend of the matching collisions**")
+        by, measure = trend_controls(right, "ex_trend", default="Hour")
+        if by:
+            show(trend_chart(f, by, measure, 300), right)
 
         keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
                             "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
                             "latitude", "longitude") if c in f.columns]
-        st.download_button("⬇ Download the matching collisions (CSV)", f[keep].to_csv(index=False).encode("utf-8"),
+        st.download_button("Download the matching collisions (CSV)", f[keep].to_csv(index=False).encode("utf-8"),
                            "accidentiq_filtered_collisions.csv", "text/csv")
 
 
@@ -1378,7 +1462,7 @@ def predictor():
                 vals = feature_widgets("pr", cols, settings)
         with right:
             st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
-            t1, t2 = st.tabs(["🔮 Prediction", "📈 What if: day and year"])
+            t1, t2 = st.tabs(["Prediction", "What if: day and year"])
             with t1:
                 predict_tab(pipe, cols, vals, when, hour, chosen)
             with t2:
@@ -1576,7 +1660,7 @@ def policy_page():
                                 "F+S rate": "{:.1%}", "Priority": "{:.2f}"})
                 st.caption("Priority score = average of the area's rank on volume (how many Fatal+Serious) and on rate "
                            "(how likely a collision is Fatal or Serious). It is a screening aid, not a verdict.")
-                st.download_button("⬇ Download the area ranking (CSV)", hot.reset_index().to_csv(index=False).encode("utf-8"),
+                st.download_button("Download the area ranking (CSV)", hot.reset_index().to_csv(index=False).encode("utf-8"),
                                    "accidentiq_area_ranking.csv", "text/csv")
         else:
             st.info("The data has no police force column, so area ranking is not available.")
@@ -1690,7 +1774,7 @@ def policy_page():
         section("Policy brief", "Auto-written from the numbers above, ready to copy or download", n="07")
         brief = build_brief(hot, n_fs, fac)
         st.markdown(f'<div class="brief">{html.escape(brief)}</div>', unsafe_allow_html=True)
-        st.download_button("⬇ Download the brief (TXT)", brief.encode("utf-8"), "accidentiq_policy_brief.txt", "text/plain")
+        st.download_button("Download the brief (TXT)", brief.encode("utf-8"), "accidentiq_policy_brief.txt", "text/plain")
 
 
 # ---------------------------------------------------------------- model (test results + how it was built)
@@ -1931,11 +2015,11 @@ def model_page():
 # ================================================================= navigation (5 pages)
 brand_bar()
 PAGES = [
-    st.Page(overview, title="Overview", icon="🏠", url_path="overview", default=True),
-    st.Page(explorer, title="Explore", icon="🔎", url_path="explore"),
-    st.Page(predictor, title="Predict", icon="🔮", url_path="predict"),
-    st.Page(policy_page, title="Policy", icon="🏛️", url_path="policy"),
-    st.Page(model_page, title="Model", icon="🎯", url_path="model"),
+    st.Page(overview, title="Overview", icon=":material/dashboard:", url_path="overview", default=True),
+    st.Page(explorer, title="Explore", icon=":material/travel_explore:", url_path="explore"),
+    st.Page(predictor, title="Predict", icon=":material/online_prediction:", url_path="predict"),
+    st.Page(policy_page, title="Policy", icon=":material/account_balance:", url_path="policy"),
+    st.Page(model_page, title="Model", icon=":material/model_training:", url_path="model"),
 ]
 try:
     nav = st.navigation(PAGES, position="top")
