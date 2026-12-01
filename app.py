@@ -338,6 +338,8 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
 .scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:var(--amber-ink);line-height:1;}
 .scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
+.hero .scene{margin:22px 0 0;border:1px solid var(--line);box-shadow:none;border-radius:4px;background:rgba(128,128,128,.05);}
+.hero .scene-foot{padding:8px 12px;}
 .scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
 .stage{position:relative;height:196px;overflow:hidden;
        background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
@@ -593,11 +595,11 @@ def html_table(df, fmt=None, highlight_max=False):
                 f"<tbody>{''.join(rows)}</tbody></table></div>", unsafe_allow_html=True)
 
 
-def hero(tag, title, sub, chips=None):
+def hero(tag, title, sub, chips=None, extra=""):
     """Page header (same on every page): amber tag, big sign-style title, one-line explanation, optional chips."""
     ch = "".join(f'<span class="hchip">{html.escape(c)}</span>' for c in (chips or []))
     st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p>'
-                + (f'<div class="chips">{ch}</div>' if ch else "") + "</div>", unsafe_allow_html=True)
+                + (f'<div class="chips">{ch}</div>' if ch else "") + extra + "</div>", unsafe_allow_html=True)
 
 
 SCENERY = (
@@ -609,45 +611,23 @@ MOTORCYCLE = ('<div class="mc"><div class="w w1"></div><div class="w w2"></div><
               '<div class="tank"></div><div class="seat"></div><div class="rider"></div></div>')
 
 
-def crash_scene(df, only=None):
-    """Animated collision scene. only=None loops Slight, Serious, Fatal; only=1/2/3 replays that one severity once.
-    The numbers on it come from the data (share of each severity)."""
-    n = len(df)
-    share = df["Severity"].value_counts(normalize=True).reindex([3, 2, 1]).fillna(0)      # Slight, Serious, Fatal
-    big_n, big_unit = (round(n / 1000), "K") if n >= 10000 else (n, "")
-    sevs = []
-    for k, code in enumerate([3, 2, 1]):
-        v = round(float(share[code]) * 100, 1)
-        sevs.append(dict(code=code, label=SEV_LABEL[code], plain=SEV_PLAIN[code], color=SEV_COLOR[SEV_LABEL[code]],
-                         w=int(v), t=int(round((v - int(v)) * 10)), val=v, delay=f"{k * 9}s"))
-    active = sevs if only is None else [x for x in sevs if x["code"] == only]
-    if only is not None:
-        active[0]["delay"] = "0s"
+def scene_html():
+    """Collision animation for inside the hero card. Loops Slight, Serious, Fatal; only the severity name is shown."""
+    sevs = [dict(label=SEV_LABEL[c], color=SEV_COLOR[SEV_LABEL[c]], delay=f"{k * 9}s") for k, c in enumerate([3, 2, 1])]
     badges = "".join(
-        f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}'
-        f'<span>{x["val"]:.1f}% of collisions</span></div>' for k, x in enumerate(active))
-    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in active)
+        f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}</div>'
+        for k, x in enumerate(sevs))
+    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in sevs)
     sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
                      for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
-    rows = "".join(
-        f'<div class="sev{" off" if only is not None and x["code"] != only else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}">'
-        f'<div class="top"><span class="nm"><i></i>{x["label"]}</span>'
-        f'<span class="pc cnt dec" style="--tw:{x["w"]};--tt:{x["t"]}"></span>'
-        f'</div><div class="ds">{x["plain"]}</div>'
-        f'<div class="track"><div class="fill" style="--w:{min(x["val"], 100):.1f}%;--d:.3s;background:{x["color"]}"></div></div></div>'
-        for x in sevs)
-    st.markdown(
-        f'<div class="scene{" once" if only is not None else ""}">'
-        f'<div class="scene-head"><span class="big"><span class="cnt" style="--tw:{big_n}"></span>{big_unit}</span>'
-        '<span class="txt">real collisions analysed. Every one ends as Slight, Serious or Fatal.</span></div>'
-        f'<div class="stage">{SCENERY}<div class="layer">{sparks}'
+    return (
+        '<div class="scene"><div class="stage">' + SCENERY + f'<div class="layer">{sparks}'
         '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
         '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div></div>'
         f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
-        f'<div class="sev-row">{rows}</div>'
-        '<div class="scene-foot">CLICK AND HOLD THE SCENE TO FREEZE THE FRAME</div></div>', unsafe_allow_html=True)
+        '<div class="scene-foot">CLICK AND HOLD TO FREEZE THE FRAME</div></div>')
 
 
 def section(title, sub=None, n=None):
@@ -1235,8 +1215,8 @@ def dashboard_filters():
 def overview():
     with keyed("page_overview"):
         hero("Dashboard", "What the collision data shows",
-             "Choose filters, then read the summary, the charts and the map. Built to support road-safety work.",
-             chips=["DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}"])
+             "Every collision ends as Slight, Serious or Fatal. Choose filters, then read the summary, the charts and the map.",
+             chips=["DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}"], extra=scene_html())
         f = dashboard_filters()
         if f is None:
             return
@@ -1253,18 +1233,6 @@ def overview():
                   help=f"{best_model} on the unseen test set. " + HELP["f1"])
         k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
-
-        # ---- animated replay (follows the filters)
-        st.session_state.setdefault("scene_n", 0)
-        c1, c2 = st.columns([4, 1])
-        with c1:
-            choice = pick_one("Replay a collision of severity", ["All three", "Slight", "Serious", "Fatal"],
-                              "scene_pick", "All three")
-        if c2.button("Replay collision", key="scene_replay"):
-            st.session_state["scene_n"] += 1
-        with keyed(f"scene_{st.session_state['scene_n']}_{choice.replace(' ', '')}"):
-            crash_scene(f, SEV_CODE.get(choice))
-        st.caption("Click a severity to replay it once, or choose All three to loop. Click and hold the scene to freeze it.")
 
         # ---- pie + bar: same heading row, same height
         section("Severity and conditions")
@@ -1771,9 +1739,10 @@ def test_tab():
         st.warning("This model's predictions are not in the exported file.")
         return
 
-    # ---- row 1: confusion matrix | feature importance
+    # ---- row 1: confusion matrix | feature importance (fixed headings so the two charts always start on the same line)
     a, b = st.columns(2)
-    a.markdown(f"**What really happened vs what {model_pick} said**")
+    a.markdown("**Confusion matrix** (actual vs predicted)")
+    b.markdown("**Feature importance** (final model)")
     mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
     m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
     m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
@@ -1781,20 +1750,20 @@ def test_tab():
     show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
                          labels=dict(x="Model said", y="What really happened"))
                .update_coloraxes(showscale=False), 320), a)
-    a.caption("Each row adds up to 100%. A strong diagonal means the model is right.")
-    b.markdown(f"**What {best_model} relies on most**")
     if imp is not None and (imp["Model"] == best_model).any():
         top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
         top["Feature"] = top["Feature"].map(fname)
         show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color_discrete_sequence=[CYAN])
                    .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 320), b)
-        b.caption("This shows what the model uses, not what causes a severe collision.")
     else:
         b.info("The feature-importance file is not in the data folder.")
+    st.caption("Matrix: each row adds up to 100%, a strong diagonal means the model is right. Importance shows what the "
+               "model uses, not what causes a severe collision.")
 
     # ---- row 2: four models compared | result for each severity level
     c, d = st.columns(2)
-    c.markdown("**The four models compared** (best balancing option of each)")
+    c.markdown("**Four models compared** (best option of each)")
+    d.markdown("**Result for each severity level**")
     cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
     cmp_["Option"] = cmp_["Model"]
     for col in ("Macro_recall", "Macro_F1", "ROC_AUC"):
@@ -1806,13 +1775,16 @@ def test_tab():
     show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
                       color_discrete_sequence=[ORANGE, GREEN, CYAN])
                .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), c)
-    d.markdown(f"**Result for each severity level** ({model_pick})")
-    detail = class_table(pred, pcol).set_index("Severity")
-    detail = detail.rename(columns={"Recall": "Caught (recall)", "Support": "Real cases"})
-    with d:
-        html_table(detail, {"Precision": "{:.1%}", "Caught (recall)": "{:.1%}", "F1": "{:.1%}", "Real cases": "{:,.0f}"})
-    d.caption(f"Precision = when the model says a level, how often it is right. 'Always Slight' would be {pct(BASE_ACC)} "
-              "accurate but would never find a Fatal or Serious collision.")
+    detail = class_table(pred, pcol)
+    detail["Level"] = detail["Severity"] + "<br>(" + detail["Support"].map(lambda v: f"{v:,.0f}") + " real)"
+    long = detail.rename(columns={"Recall": "Caught (recall)"}).melt(
+        id_vars="Level", value_vars=["Precision", "Caught (recall)", "F1"], var_name="Score", value_name="Value")
+    show(style(px.bar(long, x="Level", y="Value", color="Score", barmode="group",
+                      category_orders={"Level": list(detail["Level"])},
+                      color_discrete_sequence=[ORANGE, GREEN, CYAN])
+               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), d)
+    st.caption(f"Precision = when the model says a level, how often it is right. Caught = share of real cases found. "
+               f"'Always Slight' would be {pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
 
 
 def build_tab():
