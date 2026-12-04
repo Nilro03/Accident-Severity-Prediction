@@ -13,7 +13,6 @@
   },
   "balancing_chosen_per_model": {
     "Random Forest": "Class weights",
-    "SVM": "SMOTE (simple)",
     "LightGBM": "Class weights",
     "XGBoost": "Class weights"
   },
@@ -287,8 +286,7 @@
   },
   "balancing_settings": {
     "smote_k": 5,
-    "borderline_m": 10,
-    "svm_under_cap": 6000
+    "borderline_m": 10
   },
   "n_select_features": 20,
   "cv_folds": 10,
@@ -300,10 +298,6 @@
       "model__max_depth": 10,
       "model__max_features": 0.3,
       "model__n_estimators": 200
-    },
-    "SVM": {
-      "model__C": 10,
-      "model__gamma": 0.01
     },
     "LightGBM": {
       "model__learning_rate": 0.01,
@@ -321,11 +315,6 @@
     "Random Forest | SMOTE (simple)": 0.40834052210549937,
     "Random Forest | SMOTENC": 0.39833753338220956,
     "Random Forest | Borderline-SMOTE": 0.40972713445903397,
-    "SVM | No balancing": 0.41411778112581854,
-    "SVM | Class weights": 0.4121404107716977,
-    "SVM | SMOTE (simple)": 0.42559759893044735,
-    "SVM | SMOTENC": 0.40987695179144645,
-    "SVM | Borderline-SMOTE": 0.4231623786950971,
     "LightGBM | No balancing": 0.40681112172349754,
     "LightGBM | Class weights": 0.43767508661078564,
     "LightGBM | SMOTE (simple)": 0.41795701366012694,
@@ -345,7 +334,7 @@
     "xgboost": "3.4.1"
   },
   "chapter4_comparison": {
-    "models": 4,
+    "models": 3,
     "options_per_model": 5,
     "selected_on": "out-of-fold training data",
     "final_model": "XGBoost + Class weights + decision rule"

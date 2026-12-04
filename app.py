@@ -19,7 +19,7 @@ the folder of app.py itself, or the folder named in the environment variable STA
     STATS19_Feature_Importance.csv            optional (Model page)
     STATS19_Best_Model.joblib                 } needed by Predict
     STATS19_Streamlit_Model_Settings.json     }   (both re-exported by Cell D)
-    STATS19_Model_<Name>.joblib               optional, one per model (notebook Cell E): lets the Predict page switch models
+    STATS19_Model_<Name>.joblib               optional, one per model (notebook Cell F): lets the Predict page switch models
 
 The dashboard follows the FINAL model chosen at the end of the notebook (Cell D). Nothing about the model is
 hard-coded: name, balancing option, decision-rule weights and the list of predictors are read from the exported files.
@@ -77,7 +77,7 @@ NEUTRAL = "rgba(128,128,128,.18)"       # tracks / land / grid: a translucent gr
 ACCENT_SCALE = [[0, "rgba(242,169,0,.08)"], [1, ACCENT]]                       # low = almost transparent
 HEAT_SCALE = [[0, "rgba(245,158,11,.08)"], [0.55, ORANGE], [1, RED]]
 
-MODEL_ORDER = ["Random Forest", "SVM", "LightGBM", "XGBoost"]
+MODEL_ORDER = ["Random Forest", "XGBoost", "LightGBM"]
 CVS, TES = "CV (out-of-fold)", "Test"            # values of the "Set" column in STATS19_v6_All_Results.csv
 
 # Short plain-language explanations shown as "?" tooltips
@@ -821,7 +821,7 @@ if _extra:
     pred = pred.merge(acc[["collision_index"] + _extra].drop_duplicates("collision_index"),
                       on="collision_index", how="left")
 
-# ---- model scores: 4 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
+# ---- model scores: 3 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
 T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
 CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
 MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]
@@ -1278,7 +1278,7 @@ def model_file(name):
 
 
 def available_models():
-    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook Cell E."""
+    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook Cell F."""
     ok = {}
     for n in MODELS:
         if n == best_model and (Path(folder) / MODEL_FILE).exists():
@@ -1316,10 +1316,10 @@ def choose_model(best_pipe):
     pick = st.radio("Model used for the prediction", options, horizontal=True, key="pred_model",
                     index=options.index(best_model) if best_model in options else 0,
                     format_func=lambda n: f"{n}  ★ best" if n == best_model else n,
-                    help="All four models learned from the same training data. Change the model to see how the result changes.")
+                    help="All three models learned from the same training data. Change the model to see how the result changes.")
     missing = [m for m in MODELS if m not in avail]
     if missing:
-        st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run Cell E in the notebook "
+        st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run Cell F in the notebook "
                    "(it writes one .joblib file per model) and copy those files into the data folder.")
     name, pipe = best_model, best_pipe
     if pick != best_model and pick in avail:
@@ -1760,10 +1760,10 @@ def test_tab():
                f"says a level, how often it is right. Caught = share of real cases found. 'Always Slight' would be "
                f"{pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
 
-    # ---- row 2: feature importance | four models compared (neither changes with the selector)
+    # ---- row 2: feature importance | three models compared (neither changes with the selector)
     c, d = st.columns(2)
     c.markdown("**Feature importance** (final model)")
-    d.markdown("**Four models compared** (best option of each)")
+    d.markdown("**Three models compared** (best option of each)")
     if imp is not None and (imp["Model"] == best_model).any():
         top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
         top["Feature"] = top["Feature"].map(fname)
@@ -1794,7 +1794,7 @@ def build_tab():
     else:
         how = f"{best_method} creates synthetic examples of the rare levels in the training data only"
     st.caption(f"Fatal collisions are only {fat_share:.1%} of the records, so a model can ignore them and still look accurate. "
-               f"Four models were each tried with five ways of handling this, scored on training data only (out-of-fold), "
+               f"Three models were each tried with five ways of handling this, scored on training data only (out-of-fold), "
                f"and a decision rule was tuned. The final model uses {how}.")
 
     board = CT[CT["Model"].isin(MODELS)].copy()

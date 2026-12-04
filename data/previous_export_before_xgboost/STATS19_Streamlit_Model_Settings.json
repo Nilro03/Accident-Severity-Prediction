@@ -1,11 +1,11 @@
 {
-  "best_model": "SVM",
-  "best_balancing": "No balancing",
-  "best_balancing_key": "none",
+  "best_model": "Random Forest",
+  "best_balancing": "Class weights (no resampling)",
+  "best_balancing_key": "class_weight",
   "decision_rule": {
     "weights_fatal_serious_slight": [
-      1.707472978395887,
       0.5487977266715047,
+      0.6630850346683134,
       1.0
     ],
     "accuracy_floor": 0.75,
@@ -13,7 +13,6 @@
   },
   "balancing_chosen_per_model": {
     "Random Forest": "Class weights (no resampling)",
-    "SVM": "No balancing",
     "LightGBM": "Borderline-SMOTE",
     "XGBoost": "SMOTE baseline (SMOTENC)"
   },
@@ -287,8 +286,7 @@
   },
   "balancing_settings": {
     "smote_k": 5,
-    "borderline_m": 10,
-    "svm_under_cap": 6000
+    "borderline_m": 10
   },
   "n_select_features": 20,
   "cv_folds": 10,
@@ -300,10 +298,6 @@
       "model__max_depth": 10,
       "model__max_features": 0.3,
       "model__n_estimators": 200
-    },
-    "SVM": {
-      "model__C": 10,
-      "model__gamma": 0.01
     },
     "LightGBM": {
       "model__learning_rate": 0.01,
@@ -320,10 +314,6 @@
     "Random Forest | Class weights (no resampling)": 0.4451746099226962,
     "Random Forest | SMOTE baseline (SMOTENC)": 0.41771854196351443,
     "Random Forest | Borderline-SMOTE": 0.41992402486103925,
-    "SVM | No balancing": 0.4046982341532871,
-    "SVM | Class weights (no resampling)": 0.4371291950280745,
-    "SVM | SMOTE baseline (SMOTENC)": 0.4316535949787601,
-    "SVM | Borderline-SMOTE": 0.4326614004104271,
     "LightGBM | No balancing": 0.32178544481759885,
     "LightGBM | Class weights (no resampling)": 0.44954785228220895,
     "LightGBM | SMOTE baseline (SMOTENC)": 0.40206199424801714,

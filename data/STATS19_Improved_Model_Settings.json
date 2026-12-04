@@ -1,0 +1,35 @@
+{
+  "label": "XGBoost searched | S1  + vehicle details",
+  "weights_fatal_serious_slight": [
+    0.3759226196331216,
+    0.6032408802591767,
+    1.0
+  ],
+  "accuracy_floor": 0.75,
+  "predictors": [
+    "number_of_vehicles",
+    "speed_limit",
+    "Hour",
+    "Day",
+    "Month",
+    "n_motorcycles",
+    "n_pedal_cycles",
+    "youngest_driver_age",
+    "oldest_driver_age",
+    "engine_cc_max",
+    "vehicle_age_oldest",
+    "male_driver_share",
+    "pedestrian_involved",
+    "police_force",
+    "day_of_week",
+    "first_road_class",
+    "road_type",
+    "junction_detail",
+    "second_road_class",
+    "pedestrian_crossing",
+    "light_conditions",
+    "road_surface_conditions",
+    "urban_or_rural_area",
+    "veh1_manoeuvre"
+  ]
+}
