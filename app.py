@@ -408,7 +408,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
                  31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
 /* Single replay (clicked severity): everything plays once and stays out of the way afterwards */
 .scene.once .veh,.scene.once .spark,.scene.once .burst,.scene.once .badge,.scene.once .sev,.scene.once .lamp,
-.scene.once .layer,.scene.once .mc{animation-iteration-count:1 !important;animation-fill-mode:forwards !important;}
+.scene.once .layer,.scene.once .mc,.scene.once .amb{animation-iteration-count:1 !important;animation-fill-mode:forwards !important;}
 .scene.once .layer{animation-fill-mode:none !important;}
 
 /* Scene extras: trees, traffic light, motorcycle */
@@ -450,6 +450,36 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .mc::after{content:"";position:absolute;right:3px;bottom:36px;width:6px;height:6px;border-radius:50%;background:#FDE68A;
            box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
 @keyframes moto{0%{translate:-120px 0;}100%{translate:100vw 0;}}
+/* Ambulance: arrives after the collision, parks behind the wrecks with its siren flashing, then clears with the scene */
+.veh.amb{width:124px;height:50px;margin-left:-262px;opacity:0;animation:ambA 9s infinite;filter:drop-shadow(0 1px 2px rgba(0,0,0,.28));}
+.amb-box{position:absolute;left:0;bottom:8px;width:84px;height:34px;box-sizing:border-box;border-radius:5px 2px 2px 5px;
+         background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
+.amb-box::before{content:"";position:absolute;left:0;right:0;bottom:5px;height:4px;background:#DC2626;}
+.amb-cab{position:absolute;right:0;bottom:8px;width:40px;height:26px;box-sizing:border-box;border-radius:2px 14px 4px 2px;
+         background:#F1F5F9;border:1px solid rgba(100,116,139,.55);}
+.amb-cab::after{content:"";position:absolute;right:5px;top:4px;width:18px;height:9px;border-radius:2px 8px 0 0;background:rgba(15,23,42,.65);}
+.amb-cab::before{content:"";position:absolute;right:1px;bottom:7px;width:6px;height:6px;border-radius:2px;background:#FDE68A;
+                 box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
+.amb-cross{position:absolute;left:35px;bottom:19px;width:14px;height:14px;}
+.amb-cross::before{content:"";position:absolute;left:5px;top:0;width:4px;height:14px;border-radius:1px;background:#DC2626;}
+.amb-cross::after{content:"";position:absolute;left:0;top:5px;width:14px;height:4px;border-radius:1px;background:#DC2626;}
+.amb-sl{position:absolute;bottom:42px;width:12px;height:7px;border-radius:3px 3px 0 0;}
+.amb-sl.r{left:32px;background:#EF4444;animation:sirR .5s steps(1) infinite;}
+.amb-sl.b{left:46px;background:#3B82F6;animation:sirB .5s steps(1) infinite;}
+.amb-wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;border:4px solid #64748B;}
+.amb-wh.w1{left:12px;}.amb-wh.w2{right:14px;}
+.amb-glow{position:absolute;left:-20px;right:-20px;bottom:-7px;height:12px;border-radius:50%;filter:blur(4px);
+          animation:sirGlow .5s steps(1) infinite;}
+@keyframes ambA{
+  0%,51%{transform:translateX(-62vw);opacity:0;}
+  52%{transform:translateX(-62vw);opacity:1;animation-timing-function:cubic-bezier(.2,.7,.3,1);}
+  66%{transform:translateX(0);opacity:1;}
+  90%{transform:translateX(0);opacity:1;}
+  97%,100%{transform:translateX(0);opacity:0;}}
+@keyframes sirR{0%{opacity:1;box-shadow:0 0 12px 4px rgba(239,68,68,.85);}50%{opacity:.2;box-shadow:none;}}
+@keyframes sirB{0%{opacity:.2;box-shadow:none;}50%{opacity:1;box-shadow:0 0 12px 4px rgba(59,130,246,.85);}}
+@keyframes sirGlow{0%{background:rgba(239,68,68,.55);}50%{background:rgba(59,130,246,.55);}}
+@media(max-width:600px){.veh.amb{scale:.72;transform-origin:100% 100%;margin-left:-190px;}.veh.a,.veh.b{z-index:1;}}
 
 /* Predict page: best-model card */
 .bestm{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:4px;
@@ -623,7 +653,10 @@ def scene_html():
         '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
         '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
-        '<div class="wh w1"></div><div class="wh w2"></div></div></div></div>'
+        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
+        '<div class="veh amb"><i class="amb-glow"></i><div class="amb-box"></div><i class="amb-cross"></i>'
+        '<i class="amb-sl r"></i><i class="amb-sl b"></i><div class="amb-cab"></div>'
+        '<div class="amb-wh w1"></div><div class="amb-wh w2"></div></div></div>'
         f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
         '<div class="scene-foot">CLICK AND HOLD TO FREEZE THE FRAME</div></div>')
 
