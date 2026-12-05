@@ -88,12 +88,10 @@ HELP = {
               "Averaged over the three levels, so the rare Fatal level counts as much as the common Slight one.",
     "f1": "One balanced score that combines 'how often an alert is right' (precision) and 'how many real cases "
           "are caught' (recall). Averaged over the three levels. Higher is better.",
-    "auc": "How well the model ranks riskier collisions above safer ones. 0.5 = pure guessing, 1.0 = perfect.",
     "acc": "Share of all predictions that were exactly right. It can look high simply because most collisions "
            "are Slight.",
     "within": "Share of predictions that were exactly right or only one severity level away "
               "(e.g. said 'Serious', was 'Slight').",
-    "mcc": "Matthews correlation: one number for all three classes together. 0 = no better than guessing, 1 = perfect.",
 }
 
 # What a responder could do for each predicted level (decision support only, shown on the Predict page)
@@ -901,8 +899,6 @@ FILE_PRED = "STATS19_Streamlit_Test_Predictions.csv"
 FILE_RES = "STATS19_v6_All_Results.csv"
 FILE_BAL = "STATS19_Balancing_Summary.csv"
 FILE_IMP = "STATS19_Feature_Importance.csv"
-FILE_CI = "STATS19_Final_Bootstrap_CI.csv"            # optional extras exported by the notebook (Cell D / section 14)
-FILE_PC = "STATS19_Final_Per_Class.csv"
 FILE_FLOOR = "STATS19_Final_Model_Floors.csv"
 FILE_GAP = "STATS19_CV_vs_Test_Gap.csv"
 FILE_FS = "STATS19_Feature_Selection.csv"
@@ -938,7 +934,7 @@ def read_json(name, folder, stamp):
 
 
 REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
-OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("ci", FILE_CI), ("pc", FILE_PC), ("floor", FILE_FLOOR),
+OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("floor", FILE_FLOOR),
             ("gap", FILE_GAP), ("fs", FILE_FS)]
 ALL_FILES = REQUIRED + OPTIONAL
 
@@ -1271,20 +1267,8 @@ def uk_map(df, mode="Points", height=480):
     fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), legend=dict(orientation="h", y=1.0, x=0, title=None,
                                                                     bgcolor="rgba(255,255,255,.75)", font=dict(color="#222")))
     show(fig)
-    st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions." if mode == "Points" else
-               f"Heat map of {len(d):,} collisions: warmer colour = more collisions.")
-    how = ("Each dot is one collision. <b>Red</b> = Fatal, <b>orange</b> = Serious, <b>green</b> = Slight. Zoom with the mouse "
-           "wheel and hover a dot to see its level." if mode == "Points" else
-           "The warmer the colour (amber to red), the more collisions happened in that spot. Bright patches are usually "
-           "cities and busy roads. Zoom with the mouse wheel.")
-    take = None
-    if "police_force_label" in d.columns:
-        vc = d["police_force_label"].value_counts()
-        vc = vc[vc.index != "Unknown"]
-        if len(vc) >= 2:
-            tops = ", ".join(f"<b>{html.escape(str(k))}</b> ({v / len(d):.0%})" for k, v in vc.head(3).items())
-            take = f"The police force areas with the most collisions in this view are {tops}."
-    howto(how, take)
+    if mode == "Points":
+        st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions.")
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
@@ -1292,24 +1276,6 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 # Bar chart dimensions named in Chapter 3 (road type, light conditions, speed limit) plus weather
 BAR_DIMS = {"Road type": "road_type_label", "Light conditions": "light_conditions_label",
             "Speed limit": "speed_limit", "Weather": "weather_conditions_label"}
-
-
-def howto(text, takeaway=None, box=st):
-    """Two short notes under a chart: how to read it (plain words) and what it says for the current filters."""
-    out = f'<div class="howto"><b>How to read</b><span>{text}</span></div>'
-    if takeaway:
-        out += f'<div class="takeaway"><b>What it says</b><span>{takeaway}</span></div>'
-    box.markdown(out, unsafe_allow_html=True)
-
-
-def pie_takeaway(df):
-    cnt = df["Severity Label"].value_counts()
-    sh = {k: cnt.get(k, 0) / len(df) for k in SEV_ORDER}
-    s = (f"Out of every 100 collisions here, about <b>{sh['Slight'] * 100:.0f}</b> are Slight, "
-         f"<b>{sh['Serious'] * 100:.0f}</b> are Serious and <b>{sh['Fatal'] * 100:.1f}</b> are Fatal.")
-    if sh["Fatal"] > 0:
-        s += f" Roughly 1 in <b>{round(1 / sh['Fatal']):,}</b> collisions is Fatal."
-    return s
 
 
 def severity_pie(df, height=320):
@@ -1377,17 +1343,6 @@ def severity_by_category(df, label, min_n=100, height=None, avg=None):
     return fig, tab
 
 
-def bar_takeaway(tab, label):
-    if tab is None or len(tab) < 2:
-        return None
-    top, low, fat = tab["tot"].idxmax(), tab["tot"].idxmin(), tab["Fatal"].idxmax()
-    s = (f"<b>{html.escape(str(top))}</b> is the riskiest {label.lower()} here: <b>{tab.loc[top, 'tot']:.0%}</b> of its "
-         f"collisions were Serious or Fatal. The lowest is <b>{html.escape(str(low))}</b> ({tab.loc[low, 'tot']:.0%}).")
-    if fat != top:
-        s += f" For Fatal collisions alone the highest share is <b>{html.escape(str(fat))}</b> ({tab.loc[fat, 'Fatal']:.1%})."
-    return s
-
-
 def _period_label(by, v):
     v = int(v)
     if by == "Month":
@@ -1453,44 +1408,6 @@ def trend_chart(df, by, measure, height=330):
         years = sorted(df[by].dropna().unique())
         fig.update_xaxes(title=None, tickmode="array", tickvals=years[::2])
     return style(fig, height)
-
-
-def trend_takeaway(df, by, measure):
-    d = df.dropna(subset=[by])
-    n = d.groupby(by).size()
-    if len(n) < 2:
-        return None
-    unit, lab = by.lower(), (lambda v: _period_label(by, v))
-    if measure == "Collisions":
-        hi, lo = n.idxmax(), n.idxmin()
-        s = (f"The busiest {unit} is <b>{lab(hi)}</b> ({n[hi]:,} collisions) and the quietest is <b>{lab(lo)}</b> ({n[lo]:,}).")
-        if by == "Hour" and int(hi) in RUSH_HOURS:
-            s += " The peak falls in rush hour."
-        if by == "Year":
-            first, last = n.index.min(), n.index.max()
-            ch = n[last] / n[first] - 1
-            s += f" From {lab(first)} to {lab(last)} the collisions in this sample {'fell' if ch < 0 else 'rose'} by <b>{abs(ch):.0%}</b>."
-        return s
-    ok = n[n >= 30].index
-    if len(ok) < 2:
-        return None
-    dd = d[d[by].isin(ok)]
-    fat = (dd["Severity"] == 1).groupby(dd[by]).mean()
-    ser = (dd["Severity"] == 2).groupby(dd[by]).mean()
-    return (f"The Fatal share is highest in <b>{lab(fat.idxmax())}</b> ({fat.max():.1%}) and the Serious share in "
-            f"<b>{lab(ser.idxmax())}</b> ({ser.max():.0%}). Periods with few collisions swing more, so ignore small differences.")
-
-
-def trend_howto(by, measure):
-    unit = by.lower()
-    if measure == "Collisions":
-        s = f"Each point is the number of collisions recorded in that {unit}. A higher point means a busier {unit}."
-    else:
-        s = (f"Each point is the share of that {unit}'s collisions that ended Serious (top chart) or Fatal (bottom chart). "
-             "Higher means more severe. The two charts use different scales on purpose: Fatal is so rare it would look flat on one.")
-    if by == "Hour":
-        s += " The shaded bands mark the morning and evening rush hours."
-    return s
 
 
 def trend_controls(box, key, default="Year"):
@@ -1562,9 +1479,6 @@ def overview():
                   help=f"{best_model} on the unseen test set. " + HELP["f1"])
         k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
-        howto("<b>Collisions</b> = records that match your filters. <b>Fatal or Serious</b> = the share of them where someone "
-              "died or was seriously hurt. The two model cards show how well the prediction model did on collisions it never "
-              "saw while learning (the test set). Hover the ? on a card for more.")
 
         # ---- pie + bar: same heading row, same height
         section("Severity and conditions", "How serious are the collisions, and which conditions are the most dangerous?")
@@ -1573,17 +1487,11 @@ def overview():
         pie_box, bar_box = st.columns([2, 3])
         pie_box.markdown("**How severe are the collisions?**")
         show(severity_pie(f, 340), pie_box)
-        howto("Each slice is one severity level and a bigger slice means more collisions ended that way. "
-              "The number in the middle is the total.", pie_takeaway(f), pie_box)
         if dim:
             bar_box.markdown(f"**Which {dim.lower()} is the riskiest?**")
             fig_bar, tab_bar = severity_by_category(f, dim, height=340, avg=scen)
             if fig_bar is not None:
                 show(fig_bar, bar_box)
-                howto(f"One bar per {dim.lower()}. The longer the bar, the more of its collisions were Serious (orange) or "
-                      "Fatal (red); the number at the end is the total. The dashed line is the average of all collisions "
-                      "shown, so a bar past the line is riskier than usual. Groups with fewer than 100 collisions are left out.",
-                      bar_takeaway(tab_bar, dim), bar_box)
             else:
                 bar_box.info("Too few collisions in each group to compare. Widen the filters.")
 
@@ -1599,7 +1507,6 @@ def overview():
         by, measure = trend_controls(st, "ov_trend")
         if by:
             show(trend_chart(f, by, measure))
-            howto(trend_howto(by, measure), trend_takeaway(f, by, measure))
             if by == "Year" and measure == "Severity share" and not filtered:
                 st.caption("The Serious share rises over the years while the Fatal share stays flat. This probably reflects "
                            "changes in how injuries are recorded, not only a change on the road.")
@@ -1704,7 +1611,7 @@ def predict_tab(pipe, cols, vals, when, hour, model_name):
     verdict_card(top, hi_score, base_fs)
     st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
     score_bars(classes, proba, base, top)
-    st.caption("Bar = the model's score. Thin mark = how common that level is in the data. These are scores, not real-world "
+    st.caption("These are scores, not real-world "
                f"chances. On the test data only {pct(model_stats(model_name)['Fatal_precision'])} of the model's Fatal alerts were real.")
     callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
@@ -1857,15 +1764,6 @@ def time_window_tables(d):
     return n_fs, rate
 
 
-def _ci_text():
-    """' (95% interval for Fatal caught: a-b)' when the bootstrap file is available, else an empty string."""
-    ci = data.get("ci")
-    if ci is None or not (ci["Metric"] == "fatal_recall").any():
-        return ""
-    r = ci[ci["Metric"] == "fatal_recall"].iloc[0]
-    return f" (95% interval for Fatal caught: {r['95% CI low']:.0%} to {r['95% CI high']:.0%})"
-
-
 def trend_table(d):
     """Yearly share of Fatal+Serious and of Fatal collisions (shares, because the data is a random sample)."""
     if "Year" not in d.columns:
@@ -1912,7 +1810,7 @@ def build_brief(hot, n_fs, fac):
               "- Emergency services: use the Predict page as decision support to prepare the response level.",
               "",
               f"MODEL: {best_model} ({best_method}) catches {pct(pb['Fatal_recall'])} of Fatal collisions on unseen data "
-              f"with a balanced F1 of {pct(pb['Macro_F1'])}" + _ci_text() + ". Only a small share of its Fatal alerts are "
+              f"with a balanced F1 of {pct(pb['Macro_F1'])}. Only a small share of its Fatal alerts are "
               f"real ({pct(pb['Fatal_precision'])}), so use it to prioritise, not to decide alone.",
               "",
               "LIMITATION: data are from Great Britain. Malaysian roads differ (e.g. motorcycle share, speed zones, "
@@ -2095,9 +1993,7 @@ def test_tab():
                       category_orders={"Level": list(detail["Level"])},
                       color_discrete_sequence=[ORANGE, GREEN, CYAN])
                .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), b)
-    st.caption(f"Matrix: each row adds up to 100%, a strong diagonal means the model is right. Precision = when the model "
-               f"says a level, how often it is right. Caught = share of real cases found. 'Always Slight' would be "
-               f"{pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
+    st.caption(f"'Always Slight' would be {pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
 
     # ---- row 2: feature importance | three models compared (neither changes with the selector)
     c, d = st.columns(2)
@@ -2112,14 +2008,15 @@ def test_tab():
         c.info("The feature-importance file is not in the data folder.")
     cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
     cmp_["Option"] = cmp_["Model"]
-    for col in ("Macro_recall", "Macro_F1", "ROC_AUC"):
+    metric_names = {"Accuracy": "Accuracy", "Macro_recall": "Macro recall", "Macro_F1": "Macro F1",
+                    "Fatal_recall": "Fatal recall", "Fatal_precision": "Fatal precision"}
+    keep_ = [c for c in metric_names if c in cmp_.columns]
+    for col in keep_:
         cmp_[col] = pd.to_numeric(cmp_[col])
-    pl = cmp_.rename(columns={"Macro_recall": "Catch rate (recall)", "Macro_F1": "Balanced score (F1)",
-                              "ROC_AUC": "Ranking quality (AUC)"})
-    pl = pl.melt(id_vars="Option", value_vars=["Catch rate (recall)", "Balanced score (F1)", "Ranking quality (AUC)"],
-                 var_name="Score", value_name="Value")
+    pl = cmp_.rename(columns=metric_names).melt(id_vars="Option", value_vars=[metric_names[c] for c in keep_],
+                                                 var_name="Score", value_name="Value")
     show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
-                      color_discrete_sequence=[ORANGE, GREEN, CYAN])
+                      color_discrete_sequence=[GREY, ORANGE, GREEN, RED, CYAN])
                .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), d)
     st.caption("Importance shows what the model uses, not what causes a severe collision.")
 
@@ -2142,10 +2039,10 @@ def build_tab():
     board = pd.concat([pick_row(board, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
     board["Model"] = board["Model"] + " · " + board["Method"]
     board.loc[board["Model"].str.startswith(best_model + " · " + best_method), "Model"] += "  ★"
-    board = board.set_index("Model")[["Accuracy", "Macro_recall", "Macro_F1", "MCC", "Selection"]].astype(float)
-    board.columns = ["Accuracy", "Recall", "F1", "MCC", "Overall score"]
+    board = board.set_index("Model")[["Accuracy", "Macro_recall", "Macro_F1", "Selection"]].astype(float)
+    board.columns = ["Accuracy", "Macro recall", "Macro F1", "Overall score"]
     st.markdown("**Scoreboard** (training data, best option of each model)")
-    html_table(board, {"MCC": "{:.3f}", "*": "{:.1%}"}, highlight_max=True)
+    html_table(board, {"*": "{:.1%}"}, highlight_max=True)
     st.caption(f"Overall score = average of recall and F1. ★ = the dashboard model, #{rank} of {len(ranked)} option "
                "combinations on this score; differences of about 0.002 are ties.")
 
@@ -2165,48 +2062,12 @@ def build_tab():
                          color_discrete_map={"Kept": ACCENT, "Dropped": GREY})
             fig.update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None)
             show(style(fig, 420))
-            st.caption(f"{int(fs_['Selected'].astype(str).eq('True').sum())} of {len(fs_)} candidate details were kept, "
-                       "by combining a Random Forest ranking with recursive feature elimination (training data only).")
-
-
-CI_LABEL = {"accuracy": "Accuracy", "f1_macro": "Balanced score (F1)", "recall_macro": "Catch rate (recall)",
-            "fatal_recall": "Fatal caught", "serious_recall": "Serious caught", "mcc": "MCC"}
+            st.caption("Random Forest ranking combined with recursive feature elimination (training data only).")
 
 
 def reliability_tab():
-    """How much can the headline scores be trusted: intervals, per-level results, trade-off, over-fitting, balancing."""
-    st.caption("A single test score is one draw. This tab shows how far each score could move, what the decision rule "
-               "trades away, and whether balancing the classes really helped.")
-    ci, pc, fl, gap = data.get("ci"), data.get("pc"), data.get("floor"), data.get("gap")
-
-    if ci is not None and len(ci):
-        d = ci.copy()
-        d["Label"] = d["Metric"].map(CI_LABEL).fillna(d["Metric"])
-        d = d.iloc[::-1]
-        fig = go.Figure(go.Scatter(
-            x=d["Test value"], y=d["Label"], mode="markers", marker=dict(size=11, color=ACCENT, line=dict(width=1, color="#111")),
-            error_x=dict(type="data", symmetric=False, array=(d["95% CI high"] - d["Test value"]).tolist(),
-                         arrayminus=(d["Test value"] - d["95% CI low"]).tolist(), color=GREY, thickness=2.5, width=8),
-            hovertemplate="%{y}: %{x:.1%}<extra></extra>"))
-        fig.update_xaxes(tickformat=".0%", rangemode="tozero", title=None).update_yaxes(title=None)
-        fig.update_layout(showlegend=False)
-        l, r = st.columns([3, 2])
-        l.markdown("**Test score and its 95% interval**")
-        r.markdown("**The same numbers**")
-        show(style(fig, 330), l)
-        with r:
-            def fmtv(m, v):
-                return f"{v:.3f}" if m == "mcc" else f"{v:.1%}"
-            t = pd.DataFrame({"Test": [fmtv(m, v) for m, v in zip(d["Metric"], d["Test value"])],
-                              "Low": [fmtv(m, v) for m, v in zip(d["Metric"], d["95% CI low"])],
-                              "High": [fmtv(m, v) for m, v in zip(d["Metric"], d["95% CI high"])]}, index=d["Label"].values)
-            t.index.name = "Score"
-            html_table(t.iloc[::-1])
-        n_fatal = int(pc.loc[pc["Class"] == "Fatal", "Support"].iloc[0]) if pc is not None and (pc["Class"] == "Fatal").any() else None
-        st.caption("The bar shows the range the score would likely stay in if the test were repeated on similar collisions "
-                   "(bootstrap, model not refitted). "
-                   + (f"Fatal is the widest because only {n_fatal:,} Fatal collisions were in the test set." if n_fatal else
-                      "Fatal is the widest because Fatal collisions are rare."))
+    """Reliability checks: decision-rule trade-off, over-fitting and balancing."""
+    fl, gap = data.get("floor"), data.get("gap")
 
     if fl is not None and len(fl):
         section("What the decision rule trades away", "Out-of-fold results at different accuracy floors")
@@ -2219,15 +2080,12 @@ def reliability_tab():
         show(style(px.bar(m, x="Floor", y="Value", color="Score", barmode="group",
                           color_discrete_sequence=[GREY, RED, ORANGE]).update_yaxes(tickformat=".0%", title=None)
                    .update_xaxes(title="Minimum overall accuracy the rule must keep"), 320))
-        st.caption("A lower floor lets the rule flag more collisions as Fatal or Serious, so more severe ones are caught "
-                   "but more alerts are false. The dashboard model uses the floor shown in the decision rule above.")
 
     if gap is not None and len(gap):
         section("Over-fitting check", "Cross-validation versus the unseen test set (default rule)")
         g = gap.set_index("Model")
         cols_ = [c for c in ("CV F1 (macro)", "Test F1 (macro, default rule)", "F1 gap (CV - test)") if c in g.columns]
         html_table(g[cols_], {"F1 gap (CV - test)": "{:+.3f}", "*": "{:.1%}"})
-        st.caption("A gap close to 0 means the model did about as well on new collisions as on the data it was tuned on.")
 
     section("Does balancing help?", f"{best_model}, five ways of handling the rare levels, unseen test set, tuned rule")
     mm = T[T["Model"] == best_model].copy()
@@ -2237,7 +2095,6 @@ def reliability_tab():
         show(style(px.bar(long, x="Method", y="Value", color="Score", barmode="group",
                           color_discrete_sequence=[GREY, GREEN, RED]).update_yaxes(tickformat=".0%", title=None)
                    .update_xaxes(title=None), 340))
-        st.caption("If the bars are similar, simpler balancing is enough: it matches resampling without adding or removing records.")
     default_rows = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == best_model) & (res["Method"] == best_method)]
     if len(default_rows):
         dr_ = default_rows.iloc[0]
@@ -2248,21 +2105,20 @@ def reliability_tab():
                  delta_color="off")
         c.metric("Accuracy: default rule", pct(dr_["Accuracy"]), f"{(pb['Accuracy'] - dr_['Accuracy']) * 100:+.0f} pts with tuned rule",
                  delta_color="off")
-        st.caption(f"What the tuned decision rule changed for {best_model} + {best_method} on the test set.")
 
-    if all(x is None for x in (ci, pc, fl, gap)):
+    if all(x is None for x in (fl, gap)):
         callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in
-                (FILE_CI, FILE_PC, FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in section 14 "
-                "and Cell D) to see the confidence intervals, per-level results, accuracy-floor trade-off and over-fitting check.",
+                (FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in section 14 "
+                "and Cell D) to see the accuracy-floor trade-off and over-fitting check.",
                 warn=True)
 
 
 def model_page():
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
-             "How well the final model works on collisions it has never seen, how far the scores can be trusted, "
+             "How well the final model works on collisions it has never seen, whether the scores hold up, "
              "and how it was built.")
-        t1, t3, t2 = st.tabs(["How accurate is it?", "How sure are we?", "How was it built?"])
+        t1, t3, t2 = st.tabs(["How accurate is it?", "How reliable is it?", "How was it built?"])
         with t1:
             test_tab()
         with t3:
@@ -2275,8 +2131,6 @@ def model_page():
                 "- **Recall (caught)**: of the real collisions at a level, how many the model spotted.\n"
                 "- **Precision**: when the model says a level, how often it is right.\n"
                 "- **F1**: one score balancing precision and recall, averaged over the three levels.\n"
-                "- **AUC**: how well the model ranks riskier collisions above safer ones (0.5 = guessing, 1 = perfect).\n"
-                "- **MCC**: one score for all three levels (0 = guessing, 1 = perfect).\n"
                 "- **Out-of-fold**: the model is checked on data left out while it learned, so the test is fair.")
 
 
