@@ -31,6 +31,7 @@ import html
 import inspect
 import json
 import math
+import random
 import os
 import sys
 import time
@@ -43,6 +44,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 warnings.filterwarnings("ignore")
@@ -339,7 +341,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .hero .scene{margin:22px 0 0;border:1px solid var(--line);box-shadow:none;border-radius:4px;background:rgba(128,128,128,.05);}
 .hero .scene-foot{padding:8px 12px;}
 .scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
-.stage{position:relative;height:196px;overflow:hidden;
+.stage{position:relative;height:236px;overflow:hidden;
        background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
 .layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
 .road{position:absolute;left:0;right:0;bottom:0;height:44px;background:var(--road);border-top:2px solid rgba(128,128,128,.55);}
@@ -383,9 +385,9 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
        animation-delay:var(--dl);}
 @keyframes burst{0%,13.2%{opacity:0;transform:scale(.1);}13.6%{opacity:.95;transform:scale(.5);}
                  18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
-.badge{position:absolute;left:50%;bottom:122px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
+.badge{position:absolute;left:50%;bottom:134px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
        padding:7px 14px;border-radius:3px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
-       background:var(--card);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+       background:rgba(15,23,42,.93);color:#F8FAFC;
        border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
        animation:badge 27s infinite;animation-delay:var(--dl);}
 .badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
@@ -481,6 +483,95 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 @keyframes sirGlow{0%{background:rgba(239,68,68,.55);}50%{background:rgba(59,130,246,.55);}}
 @media(max-width:600px){.veh.amb{scale:.72;transform-origin:100% 100%;margin-left:-190px;}.veh.a,.veh.b{z-index:1;}}
 
+/* Scene: sky, skyline, street lamps, pedestrians */
+.sky{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
+.sun{position:absolute;right:6%;top:14px;width:46px;height:46px;border-radius:50%;
+     background:radial-gradient(circle,rgba(253,230,138,.95) 0 36%,rgba(242,169,0,.32) 38% 60%,transparent 70%);
+     animation:pulse 6s ease-in-out infinite;}
+.cloud{position:absolute;left:var(--x,10%);height:14px;width:56px;border-radius:14px;background:rgba(128,128,128,.17);
+       animation:drift var(--t,90s) linear infinite;animation-delay:var(--dl,0s);}
+.cloud::before,.cloud::after{content:"";position:absolute;background:inherit;border-radius:50%;}
+.cloud::before{width:26px;height:26px;left:9px;top:-13px;}
+.cloud::after{width:19px;height:19px;left:30px;top:-8px;}
+@keyframes drift{from{left:-100px;}to{left:100%;}}
+.far{position:absolute;left:0;right:0;bottom:50px;height:150px;
+     background:linear-gradient(180deg,rgba(128,128,128,.08),rgba(128,128,128,.22));
+     clip-path:polygon(0 100%,0 62%,3% 62%,3% 48%,6% 48%,6% 70%,9% 70%,9% 40%,12% 40%,12% 56%,16% 56%,16% 34%,19% 34%,19% 60%,23% 60%,23% 50%,27% 50%,27% 72%,31% 72%,31% 44%,34% 44%,34% 28%,37% 28%,37% 58%,41% 58%,41% 66%,45% 66%,45% 38%,49% 38%,49% 54%,53% 54%,53% 30%,56% 30%,56% 62%,60% 62%,60% 46%,64% 46%,64% 70%,68% 70%,68% 36%,72% 36%,72% 56%,76% 56%,76% 42%,80% 42%,80% 64%,84% 64%,84% 32%,87% 32%,87% 58%,91% 58%,91% 48%,95% 48%,95% 68%,100% 68%,100% 100%);}
+.pave{position:absolute;left:0;right:0;bottom:44px;height:7px;background:rgba(128,128,128,.24);border-top:1px solid rgba(128,128,128,.42);}
+.bld{position:absolute;bottom:51px;left:var(--x);width:var(--w);height:var(--h);box-sizing:border-box;border-radius:3px 3px 0 0;
+     background:linear-gradient(180deg,var(--bt,rgba(128,128,128,.30)),rgba(128,128,128,.13));
+     border:1px solid rgba(128,128,128,.5);border-bottom:0;}
+.bld .win{position:absolute;left:8px;right:8px;top:var(--pt);bottom:var(--pb);display:grid;
+          grid-template-columns:repeat(var(--c),1fr);gap:4px;align-content:start;}
+.bld .win i{display:block;height:8px;border-radius:1px;background:rgba(128,128,128,.26);}
+.bld .win i.on{background:#FDE68A;box-shadow:0 0 5px rgba(253,230,138,.55);}
+.bld .win i.tw{animation:twk var(--d,5s) ease-in-out infinite;animation-delay:var(--s,0s);}
+@keyframes twk{0%,100%{opacity:1;}50%{opacity:.15;}}
+.bld b{position:absolute;display:block;}
+.bld .door{left:50%;bottom:0;width:14px;height:18px;margin-left:-7px;border-radius:2px 2px 0 0;background:rgba(15,23,42,.5);}
+.bld .ant{left:50%;top:-24px;width:2px;height:24px;margin-left:-1px;background:rgba(128,128,128,.7);}
+.bld .ant.tall{top:-34px;height:34px;}
+.bld .ant::after{content:"";position:absolute;left:-2px;top:-5px;width:6px;height:6px;border-radius:50%;background:#EF4444;
+                 box-shadow:0 0 8px 3px rgba(239,68,68,.7);animation:beacon 1.6s steps(1) infinite;}
+@keyframes beacon{0%{opacity:1;}50%{opacity:.15;}}
+.bld .hsign{left:50%;top:8px;width:22px;height:22px;margin-left:-11px;border-radius:3px;background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
+.bld .hsign::before{content:"";position:absolute;left:8px;top:3px;width:4px;height:14px;background:#DC2626;border-radius:1px;}
+.bld .hsign::after{content:"";position:absolute;left:3px;top:8px;width:14px;height:4px;background:#DC2626;border-radius:1px;}
+.bld .awn{left:-3px;right:-3px;bottom:20px;height:9px;border-radius:0 0 4px 4px;
+          background:repeating-linear-gradient(90deg,#EF4444 0 9px,#F8FAFC 9px 18px);}
+.bld .sfront{left:8px;right:8px;bottom:0;height:20px;border-radius:2px 2px 0 0;background:rgba(253,230,138,.6);}
+.bld .roof{left:-6px;right:-6px;top:-22px;height:22px;background:#C2410C;clip-path:polygon(50% 0,100% 100%,0 100%);}
+.slp{position:absolute;bottom:50px;width:3px;height:52px;margin-left:-1px;background:#64748B;border-radius:1px;}
+.slp::before{content:"";position:absolute;left:-9px;top:-3px;width:14px;height:5px;border-radius:3px;background:#FDE68A;
+             box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
+.slp::after{content:"";position:absolute;left:-22px;top:-17px;width:40px;height:40px;border-radius:50%;
+            background:radial-gradient(circle,rgba(253,230,138,.5),transparent 70%);animation:pulse 4s ease-in-out infinite;}
+/* Pedestrians walk on the pavement behind the road; one waits at the traffic light and reacts to the crash */
+.ped{position:absolute;bottom:47px;left:var(--x,0%);width:21px;height:38px;
+     animation:strollR var(--dur,36s) linear infinite;animation-delay:var(--dl,0s);}
+.ped.rev{animation-name:strollL;}
+.ped.kid{scale:.72;transform-origin:50% 100%;}
+.ped.stand{animation:none;}
+@keyframes strollR{from{left:-5%;}to{left:105%;}}
+@keyframes strollL{from{left:105%;}to{left:-5%;}}
+.pv{position:absolute;inset:0;}
+.ped.rev .pv{transform:scaleX(-1);}
+.pf{position:absolute;inset:0;animation:bob calc(var(--st,.8s) / 2) ease-in-out infinite alternate;}
+.pf i{position:absolute;display:block;}
+.pf .hd{left:6px;top:0;width:9px;height:9px;border-radius:50%;background:#F1C27D;}
+.pf .hd::before{content:"";position:absolute;left:-1px;top:-1px;width:11px;height:5px;border-radius:6px 6px 1px 1px;background:var(--hr,#1F2937);}
+.pf .bd{left:4px;top:9px;width:13px;height:16px;border-radius:5px 5px 3px 3px;background:var(--c);}
+.pf .lg{top:24px;width:5px;height:14px;border-radius:2px 2px 1px 1px;background:#475569;transform-origin:50% 0;
+        animation:swing var(--st,.8s) ease-in-out infinite alternate;}
+.pf .lg::after{content:"";position:absolute;left:0;bottom:-1px;width:8px;height:3px;border-radius:2px;background:#0F172A;}
+.pf .l1{left:4px;}
+.pf .l2{left:11px;animation-direction:alternate-reverse;}
+.pf .arm{top:10px;left:8px;width:4px;height:12px;border-radius:2px;background:var(--c);filter:brightness(.8);transform-origin:50% 0;
+         animation:swing var(--st,.8s) ease-in-out infinite alternate-reverse;}
+.pf .a2{animation-direction:alternate;}
+.pf .bag{left:14px;top:19px;width:7px;height:9px;border-radius:2px;background:#F2A900;}
+.pf .phone{left:13px;top:15px;width:4px;height:7px;border-radius:1px;background:#0F172A;}
+.ped.stand .lg,.ped.stand .arm{animation:none;}
+.ped.stand .pf{animation-duration:2.4s;}
+.ped .alert{position:absolute;left:3px;top:-18px;width:15px;height:15px;border-radius:50%;background:#EF4444;color:#fff;
+            font:700 11px/15px var(--mono);text-align:center;opacity:0;animation:react 9s infinite;}
+@keyframes react{0%,41%{opacity:0;transform:translateY(4px) scale(.6);}43%{opacity:1;transform:none;}70%{opacity:1;}74%,100%{opacity:0;}}
+@keyframes swing{from{transform:rotate(-28deg);}to{transform:rotate(28deg);}}
+@keyframes bob{from{transform:translateY(0);}to{transform:translateY(-1.5px);}}
+@media(max-width:760px){.bld.hm{display:none;}}
+@media(max-width:520px){.bld.hs{display:none;}}
+
+/* "How to read" and "What it says" notes under every chart */
+.howto,.takeaway{display:flex;gap:12px;align-items:baseline;padding:9px 14px;margin:6px 0 0;font-size:.9rem;line-height:1.5;
+                 border-radius:4px;border:1px solid var(--line);background:var(--card);}
+.howto b,.takeaway b{font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
+                     padding:2px 7px;border-radius:2px;background:var(--line);font-weight:600;}
+.takeaway{border-left:4px solid var(--accent);background:var(--tint);}
+.takeaway b{background:var(--accent);color:#111;}
+.howto span b,.takeaway span b{font-family:inherit;font-size:inherit;letter-spacing:0;text-transform:none;white-space:normal;
+                               padding:0;background:none;color:inherit;font-weight:700;}
+@media(max-width:760px){.howto,.takeaway{flex-direction:column;gap:6px;}}
+
 /* Predict page: best-model card */
 .bestm{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:4px;
        margin:0 0 12px;background:linear-gradient(90deg,var(--tint),transparent);border:1px solid var(--line);border-left:5px solid var(--accent);}
@@ -525,7 +616,7 @@ __ANIM__
  .scene-head{padding:16px 16px 0;}
  .scene-foot{padding:0 16px 14px;}
  .scene-head .big{font-size:1.9rem;}
- .badge{bottom:116px;font-size:.8rem;}
+ .badge{bottom:128px;font-size:.8rem;}
  .tlight{left:84%;}
  .tree.big{left:3%;}
  .tree.sm{left:17%;}
@@ -630,8 +721,74 @@ def hero(tag, title, sub, chips=None, extra=""):
                 + (f'<div class="chips">{ch}</div>' if ch else "") + extra + "</div>", unsafe_allow_html=True)
 
 
+# ---- scene dressing: sky, skyline, street lamps, pedestrians (pure HTML + CSS, no images)
+_T_BLUE, _T_CYAN, _T_AMB = "rgba(79,107,237,.30)", "rgba(56,163,216,.28)", "rgba(242,169,0,.26)"
+_T_GREEN, _T_RED, _T_GREY = "rgba(34,176,125,.24)", "rgba(239,68,68,.22)", "rgba(128,128,128,.30)"
+
+
+def _windows(cols, rows, seed):
+    """Lit / unlit / flickering windows, random but the same on every run."""
+    rnd = random.Random(seed)
+    out = []
+    for _ in range(cols * rows):
+        r = rnd.random()
+        if r < .16:
+            out.append(f'<i class="on tw" style="--s:{rnd.uniform(0, 6):.1f}s;--d:{rnd.uniform(3, 7):.1f}s"></i>')
+        elif r < .58:
+            out.append('<i class="on"></i>')
+        else:
+            out.append("<i></i>")
+    return "".join(out)
+
+
+def building(x, w, h, tint, kind="", seed=1, hide=""):
+    pad_t = 36 if kind == "hospital" else 10
+    pad_b = 34 if kind == "shop" else 24
+    cols = max(2, (w - 16 + 4) // 11)
+    rows = max(1, (h - pad_t - pad_b + 4) // 12)
+    extra = {"tower": '<b class="ant"></b>', "sky": '<b class="ant tall"></b>', "hospital": '<b class="hsign"></b>',
+             "shop": '<b class="awn"></b><b class="sfront"></b>', "house": '<b class="roof"></b>'}.get(kind, "")
+    door = "" if kind == "shop" else '<b class="door"></b>'
+    return (f'<div class="bld {hide}" style="--x:{x}%;--w:{w}px;--h:{h}px;--bt:{tint};--pt:{pad_t}px;--pb:{pad_b}px;--c:{cols}">'
+            f'{extra}<div class="win">{_windows(cols, rows, seed)}</div>{door}</div>')
+
+
+# x %, width, height, tint, kind, hide-on-small-screens class. Low buildings in the middle keep the severity badge clear.
+_SKYLINE = [(0.8, 58, 98, _T_BLUE, "", 1, "hm"), (9, 46, 134, _T_CYAN, "tower", 2, ""), (16.5, 74, 66, _T_AMB, "shop", 3, "hs"),
+            (28.5, 90, 110, _T_GREY, "hospital", 4, ""), (41, 60, 74, _T_GREEN, "", 5, "hm"),
+            (49.5, 66, 52, _T_RED, "house", 6, "hs"), (58, 56, 76, _T_AMB, "", 7, "hm"),
+            (65, 52, 138, _T_BLUE, "sky", 8, ""), (74.5, 64, 104, _T_CYAN, "tower", 9, "hm"),
+            (84, 56, 92, _T_AMB, "", 10, ""), (92.5, 48, 68, _T_GREY, "shop", 11, "hm")]
+SKY = ('<div class="sky"><i class="sun"></i>'
+       '<i class="cloud" style="top:20px;--x:12%;--t:90s;--dl:-20s"></i>'
+       '<i class="cloud" style="top:52px;--x:46%;--t:120s;--dl:-70s"></i>'
+       '<i class="cloud" style="top:30px;--x:78%;--t:100s;--dl:-45s"></i><div class="far"></div></div>'
+       '<div class="pave"></div>')
+SKYLINE = "".join(building(*b[:6], hide=b[6]) for b in _SKYLINE)
+LAMPS = "".join(f'<i class="slp" style="left:{x}%"></i>' for x in (14, 37, 60, 88))
+
+
+def ped_html(color, dur, dl, kind="", rev=False, st_="0.8s", hair="#1F2937", x=0):
+    """One pedestrian: head, body, swinging arms and legs. kind: bag, kid, stand (waits at the lights and reacts)."""
+    cls = "ped" + (" rev" if rev else "") + (f" {kind}" if kind else "")
+    extra = ('<i class="bag"></i>' if "bag" in kind else "") + ('<i class="phone"></i>' if "stand" in kind else "")
+    alert = '<i class="alert">!</i>' if "stand" in kind else ""
+    return (f'<div class="{cls}" style="--c:{color};--dur:{dur}s;--dl:{dl}s;--x:{x}%;--st:{st_};--hr:{hair}">{alert}'
+            f'<div class="pv"><div class="pf"><i class="hd"></i><i class="arm a1"></i><i class="bd"></i>'
+            f'<i class="lg l1"></i><i class="lg l2"></i><i class="arm a2"></i>{extra}</div></div></div>')
+
+
+PEDS = "".join([
+    ped_html("#14B8A6", 36, -4, "bag", x=20),                        # walker with a bag
+    ped_html("#EC4899", 40, -22, x=45),                              # parent ...
+    ped_html("#FACC15", 40, -21.3, "kid", st_="0.55s", hair="#7C2D12", x=43),  # ... and child
+    ped_html("#F97316", 16, -9, rev=True, st_="0.45s", x=70),        # jogger
+    ped_html("#8B5CF6", 44, -30, rev=True, hair="#78350F", x=88),    # walker going the other way
+    ped_html("#3B82F6", 0, 0, "stand", x=67),                        # waits at the traffic light
+])
+
 SCENERY = (
-    '<div class="scenery"><div class="tree big"><div class="trunk"></div><div class="crown"></div></div>'
+    '<div class="scenery">' + LAMPS + '<div class="tree big"><div class="trunk"></div><div class="crown"></div></div>'
     '<div class="tree sm"><div class="trunk"></div><div class="crown"></div></div>'
     '<div class="tlight"><div class="pole"></div><div class="box"><i class="lamp r"></i><i class="lamp y"></i>'
     '<i class="lamp g"></i></div></div></div>')
@@ -649,7 +806,7 @@ def scene_html():
     sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
                      for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
     return (
-        '<div class="scene"><div class="stage">' + SCENERY + f'<div class="layer">{sparks}'
+        '<div class="scene"><div class="stage">' + SKY + SKYLINE + SCENERY + PEDS + f'<div class="layer">{sparks}'
         '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
         '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
         '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
@@ -658,7 +815,7 @@ def scene_html():
         '<i class="amb-sl r"></i><i class="amb-sl b"></i><div class="amb-cab"></div>'
         '<div class="amb-wh w1"></div><div class="amb-wh w2"></div></div></div>'
         f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
-        '<div class="scene-foot">CLICK AND HOLD TO FREEZE THE FRAME</div></div>')
+        '<div class="scene-foot">WATCH: TWO VEHICLES COLLIDE, AN AMBULANCE ARRIVES AND THE BADGE SHOWS HOW SEVERE IT WAS. CLICK AND HOLD TO FREEZE THE FRAME.</div></div>')
 
 
 def section(title, sub=None, n=None):
@@ -1116,6 +1273,18 @@ def uk_map(df, mode="Points", height=480):
     show(fig)
     st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions." if mode == "Points" else
                f"Heat map of {len(d):,} collisions: warmer colour = more collisions.")
+    how = ("Each dot is one collision. <b>Red</b> = Fatal, <b>orange</b> = Serious, <b>green</b> = Slight. Zoom with the mouse "
+           "wheel and hover a dot to see its level." if mode == "Points" else
+           "The warmer the colour (amber to red), the more collisions happened in that spot. Bright patches are usually "
+           "cities and busy roads. Zoom with the mouse wheel.")
+    take = None
+    if "police_force_label" in d.columns:
+        vc = d["police_force_label"].value_counts()
+        vc = vc[vc.index != "Unknown"]
+        if len(vc) >= 2:
+            tops = ", ".join(f"<b>{html.escape(str(k))}</b> ({v / len(d):.0%})" for k, v in vc.head(3).items())
+            take = f"The police force areas with the most collisions in this view are {tops}."
+    howto(how, take)
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
@@ -1125,10 +1294,28 @@ BAR_DIMS = {"Road type": "road_type_label", "Light conditions": "light_condition
             "Speed limit": "speed_limit", "Weather": "weather_conditions_label"}
 
 
+def howto(text, takeaway=None, box=st):
+    """Two short notes under a chart: how to read it (plain words) and what it says for the current filters."""
+    out = f'<div class="howto"><b>How to read</b><span>{text}</span></div>'
+    if takeaway:
+        out += f'<div class="takeaway"><b>What it says</b><span>{takeaway}</span></div>'
+    box.markdown(out, unsafe_allow_html=True)
+
+
+def pie_takeaway(df):
+    cnt = df["Severity Label"].value_counts()
+    sh = {k: cnt.get(k, 0) / len(df) for k in SEV_ORDER}
+    s = (f"Out of every 100 collisions here, about <b>{sh['Slight'] * 100:.0f}</b> are Slight, "
+         f"<b>{sh['Serious'] * 100:.0f}</b> are Serious and <b>{sh['Fatal'] * 100:.1f}</b> are Fatal.")
+    if sh["Fatal"] > 0:
+        s += f" Roughly 1 in <b>{round(1 / sh['Fatal']):,}</b> collisions is Fatal."
+    return s
+
+
 def severity_pie(df, height=320):
-    """Pie chart: proportion of each severity class."""
+    """Pie chart: proportion of each severity class. The legend says what each level means."""
     cnt = df["Severity Label"].value_counts().reindex(SEV_ORDER).fillna(0)
-    names = [f"{k}  {v / max(cnt.sum(), 1):.1%}" for k, v in cnt.items()]
+    names = [f"{k} ({SEV_PLAIN[SEV_CODE[k]]}) {v / max(cnt.sum(), 1):.1%}" for k, v in cnt.items()]
     fig = px.pie(names=names, values=cnt.values, hole=0.55, color=names,
                  color_discrete_map={n: SEV_COLOR[k] for n, k in zip(names, cnt.index)})
     fig.update_traces(textinfo="none", sort=False, direction="clockwise",
@@ -1140,8 +1327,8 @@ def severity_pie(df, height=320):
     return fig
 
 
-def severity_by_category(df, label, min_n=100, height=None):
-    """Bar chart: Serious and Fatal share of collisions in each category (Slight is the remainder)."""
+def category_table(df, label, min_n=100):
+    """Fatal share, Serious share, number of collisions and their sum for every group of one condition."""
     col = BAR_DIMS[label]
     d = df[[col, "Severity"]].dropna().copy()
     if col == "speed_limit":
@@ -1150,49 +1337,160 @@ def severity_by_category(df, label, min_n=100, height=None):
     else:
         d["Group"] = d[col].astype(str)
         d = d[d["Group"] != "Unknown"]
-    g = d.groupby("Group")["Severity"]
-    tab = pd.DataFrame({"Fatal": g.apply(lambda s: (s == 1).mean()), "Serious": g.apply(lambda s: (s == 2).mean()),
-                        "n": g.size()})
+    d["Fatal"] = (d["Severity"] == 1).astype(float)
+    d["Serious"] = (d["Severity"] == 2).astype(float)
+    tab = d.groupby("Group").agg(Fatal=("Fatal", "mean"), Serious=("Serious", "mean"), n=("Fatal", "size"))
     tab = tab[tab["n"] >= min_n]
     if tab.empty:
         return None
+    tab["tot"] = tab["Fatal"] + tab["Serious"]
     if col == "speed_limit":                                   # 20 mph at the top, in natural order
-        tab = tab.loc[sorted(tab.index, key=lambda x: int(x.split()[0]))]
-    else:                                                      # highest-risk group at the top
-        tab = tab.assign(tot=tab["Fatal"] + tab["Serious"]).sort_values("tot", ascending=False).drop(columns="tot")
+        return tab.loc[sorted(tab.index, key=lambda x: int(x.split()[0]))]
+    return tab.sort_values("tot", ascending=False)             # highest-risk group at the top
+
+
+def severity_by_category(df, label, min_n=100, height=None, avg=None):
+    """Bar chart: Serious and Fatal share of collisions in each category (Slight is the remainder).
+    Returns (figure, table), or (None, None) when no group is big enough. Each bar ends with its total %,
+    and a dashed line marks the average so 'riskier than usual' can be seen at a glance."""
+    tab = category_table(df, label, min_n)
+    if tab is None:
+        return None, None
     long = tab.reset_index().melt(id_vars=["Group", "n"], value_vars=["Serious", "Fatal"],
                                   var_name="Severity", value_name="Share")
     fig = px.bar(long, x="Share", y="Group", color="Severity", orientation="h", barmode="stack",
                  color_discrete_map={"Fatal": RED, "Serious": ORANGE}, custom_data=["n"],
                  category_orders={"Group": list(tab.index), "Severity": ["Serious", "Fatal"]}, labels={"Group": ""})
     fig.update_traces(hovertemplate="%{y}<br>%{fullData.name}: %{x:.1%}<br>%{customdata[0]:,} collisions<extra></extra>")
-    fig.update_xaxes(tickformat=".0%", title=None)
+    fig.add_trace(go.Scatter(x=tab["tot"], y=list(tab.index), mode="text", text=[f"{v:.0%}" for v in tab["tot"]],
+                             textposition="middle right", showlegend=False, hoverinfo="skip", cliponaxis=False))
+    top = float(tab["tot"].max())
+    if avg is not None:
+        top = max(top, avg)
+        fig.add_vline(x=avg, line_dash="dash", line_color=GREY)
+        fig.add_annotation(x=avg, y=1, yref="paper", text=f"Average {avg:.0%}", showarrow=False, xanchor="left",
+                           yanchor="bottom", xshift=4, font=dict(size=11))
+    fig.update_xaxes(tickformat=".0%", title=None, range=[0, top * 1.18])
     fig = style(fig, height or max(300, 110 + 34 * len(tab)))
-    fig.update_layout(legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom", title=None), margin=dict(l=14, r=14, t=40, b=14))
-    return fig
+    fig.update_layout(legend=dict(orientation="h", x=1, xanchor="right", y=1.02, yanchor="bottom", title=None),
+                      margin=dict(l=14, r=14, t=40, b=14))
+    return fig, tab
+
+
+def bar_takeaway(tab, label):
+    if tab is None or len(tab) < 2:
+        return None
+    top, low, fat = tab["tot"].idxmax(), tab["tot"].idxmin(), tab["Fatal"].idxmax()
+    s = (f"<b>{html.escape(str(top))}</b> is the riskiest {label.lower()} here: <b>{tab.loc[top, 'tot']:.0%}</b> of its "
+         f"collisions were Serious or Fatal. The lowest is <b>{html.escape(str(low))}</b> ({tab.loc[low, 'tot']:.0%}).")
+    if fat != top:
+        s += f" For Fatal collisions alone the highest share is <b>{html.escape(str(fat))}</b> ({tab.loc[fat, 'Fatal']:.1%})."
+    return s
+
+
+def _period_label(by, v):
+    v = int(v)
+    if by == "Month":
+        return MONTHS[v - 1]
+    if by == "Hour":
+        return f"{v:02d}:00-{v:02d}:59"
+    return str(v)
+
+
+def _peak(fig, x, y, text, row=None):
+    kw = dict(row=row, col=1) if row else {}
+    fig.add_annotation(x=x, y=y, text=text, showarrow=True, arrowhead=2, ax=0, ay=-30, font=dict(size=12), **kw)
+
+
+def _rush_bands(fig, rows):
+    for x0, x1, name in ((6.5, 9.5, "Morning rush"), (15.5, 19.5, "Evening rush")):
+        for r in range(1, rows + 1):
+            kw = dict(row=r, col=1) if rows > 1 else {}
+            if r == 1:
+                kw.update(annotation_text=name, annotation_position="bottom left", annotation_font_size=11)
+            fig.add_vrect(x0=x0, x1=x1, fillcolor="rgba(242,169,0,.13)", line_width=0, layer="below", **kw)
 
 
 def trend_chart(df, by, measure, height=330):
-    """Line chart: collisions, or the Fatal and Serious share, by year, month or hour."""
-    g = df.dropna(subset=[by]).groupby(by)["Severity"]
+    """Line chart: collisions, or the Serious share (top) and Fatal share (bottom), by year, month or hour.
+    Serious and Fatal get their own panel and scale, because Fatal is so rare it would look flat on one scale.
+    The peak is marked, and for hours the rush-hour periods are shaded."""
+    d = df.dropna(subset=[by])
+    g = d.groupby(by)["Severity"]
     if measure == "Collisions":
         t = g.size().rename("Collisions").reset_index()
         fig = px.line(t, x=by, y="Collisions", markers=True, color_discrete_sequence=[CYAN])
-        fig.update_yaxes(title=None, rangemode="tozero")
+        pk = t.loc[t["Collisions"].idxmax()]
+        fig.update_yaxes(title=None, range=[0, float(pk["Collisions"]) * 1.3])
+        _peak(fig, pk[by], pk["Collisions"], f"Busiest: {_period_label(by, pk[by])}")
+        rows = 1
     else:
-        t = pd.DataFrame({"Fatal": g.apply(lambda s: (s == 1).mean()),
+        t = pd.DataFrame({"n": g.size(), "Fatal": g.apply(lambda s: (s == 1).mean()),
                           "Serious": g.apply(lambda s: (s == 2).mean())}).reset_index()
-        fig = px.line(t.melt(id_vars=by, var_name="Severity", value_name="Share"), x=by, y="Share", color="Severity",
-                      markers=True, color_discrete_map=SEV_COLOR)
-        fig.update_yaxes(tickformat=".0%", title=None, rangemode="tozero")
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.16,
+                            subplot_titles=("Serious share of collisions", "Fatal share of collisions"))
+        ok = t[t["n"] >= 30]
+        for r, name in ((1, "Serious"), (2, "Fatal")):
+            fig.add_trace(go.Scatter(x=t[by], y=t[name], mode="lines+markers", name=name, showlegend=False,
+                                     line=dict(color=SEV_COLOR[name]), marker=dict(color=SEV_COLOR[name]),
+                                     customdata=t[["n"]].values,
+                                     hovertemplate=f"%{{x}}<br>{name}: %{{y:.1%}}<br>%{{customdata[0]:,}} collisions<extra></extra>"),
+                          row=r, col=1)
+            ymax = float(t[name].max()) or 0.01
+            fig.update_yaxes(tickformat=".0%", range=[0, ymax * 1.35], row=r, col=1)
+            if len(ok):
+                pk = ok.loc[ok[name].idxmax()]
+                _peak(fig, pk[by], pk[name], f"Highest: {_period_label(by, pk[by])}", row=r)
+        rows = 2
+        height = max(height, 440)
     if by == "Month":
         fig.update_xaxes(tickmode="array", tickvals=list(range(1, 13)), ticktext=MONTHS, title=None)
     elif by == "Hour":
-        fig.update_xaxes(dtick=3, title="Hour (0 = midnight)")
+        fig.update_xaxes(dtick=3, title=None)
+        fig.update_xaxes(title="Hour (0 = midnight)", row=rows, col=1)
+        _rush_bands(fig, rows)
     else:
         years = sorted(df[by].dropna().unique())
         fig.update_xaxes(title=None, tickmode="array", tickvals=years[::2])
     return style(fig, height)
+
+
+def trend_takeaway(df, by, measure):
+    d = df.dropna(subset=[by])
+    n = d.groupby(by).size()
+    if len(n) < 2:
+        return None
+    unit, lab = by.lower(), (lambda v: _period_label(by, v))
+    if measure == "Collisions":
+        hi, lo = n.idxmax(), n.idxmin()
+        s = (f"The busiest {unit} is <b>{lab(hi)}</b> ({n[hi]:,} collisions) and the quietest is <b>{lab(lo)}</b> ({n[lo]:,}).")
+        if by == "Hour" and int(hi) in RUSH_HOURS:
+            s += " The peak falls in rush hour."
+        if by == "Year":
+            first, last = n.index.min(), n.index.max()
+            ch = n[last] / n[first] - 1
+            s += f" From {lab(first)} to {lab(last)} the collisions in this sample {'fell' if ch < 0 else 'rose'} by <b>{abs(ch):.0%}</b>."
+        return s
+    ok = n[n >= 30].index
+    if len(ok) < 2:
+        return None
+    dd = d[d[by].isin(ok)]
+    fat = (dd["Severity"] == 1).groupby(dd[by]).mean()
+    ser = (dd["Severity"] == 2).groupby(dd[by]).mean()
+    return (f"The Fatal share is highest in <b>{lab(fat.idxmax())}</b> ({fat.max():.1%}) and the Serious share in "
+            f"<b>{lab(ser.idxmax())}</b> ({ser.max():.0%}). Periods with few collisions swing more, so ignore small differences.")
+
+
+def trend_howto(by, measure):
+    unit = by.lower()
+    if measure == "Collisions":
+        s = f"Each point is the number of collisions recorded in that {unit}. A higher point means a busier {unit}."
+    else:
+        s = (f"Each point is the share of that {unit}'s collisions that ended Serious (top chart) or Fatal (bottom chart). "
+             "Higher means more severe. The two charts use different scales on purpose: Fatal is so rare it would look flat on one.")
+    if by == "Hour":
+        s += " The shaded bands mark the morning and evening rush hours."
+    return s
 
 
 def trend_controls(box, key, default="Year"):
@@ -1247,7 +1545,7 @@ def overview():
     with keyed("page_overview"):
         hero("Dashboard", "What the collision data shows",
              "Every collision ends as Slight, Serious or Fatal. Choose filters, then read the summary, the charts and the map.",
-             chips=["DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}"], extra=scene_html())
+             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}"], extra=scene_html())
         f = dashboard_filters()
         if f is None:
             return
@@ -1264,36 +1562,44 @@ def overview():
                   help=f"{best_model} on the unseen test set. " + HELP["f1"])
         k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
+        howto("<b>Collisions</b> = records that match your filters. <b>Fatal or Serious</b> = the share of them where someone "
+              "died or was seriously hurt. The two model cards show how well the prediction model did on collisions it never "
+              "saw while learning (the test set). Hover the ? on a card for more.")
 
         # ---- pie + bar: same heading row, same height
-        section("Severity and conditions")
+        section("Severity and conditions", "How serious are the collisions, and which conditions are the most dangerous?")
         dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
         dim = st.radio("Compare by", dims, horizontal=True, key="ov_dim") if dims else None
         pie_box, bar_box = st.columns([2, 3])
-        pie_box.markdown("**Share of each severity**")
+        pie_box.markdown("**How severe are the collisions?**")
         show(severity_pie(f, 340), pie_box)
+        howto("Each slice is one severity level and a bigger slice means more collisions ended that way. "
+              "The number in the middle is the total.", pie_takeaway(f), pie_box)
         if dim:
-            bar_box.markdown(f"**Serious and Fatal share by {dim.lower()}**")
-            fig_bar = severity_by_category(f, dim, height=340)
+            bar_box.markdown(f"**Which {dim.lower()} is the riskiest?**")
+            fig_bar, tab_bar = severity_by_category(f, dim, height=340, avg=scen)
             if fig_bar is not None:
                 show(fig_bar, bar_box)
+                howto(f"One bar per {dim.lower()}. The longer the bar, the more of its collisions were Serious (orange) or "
+                      "Fatal (red); the number at the end is the total. The dashed line is the average of all collisions "
+                      "shown, so a bar past the line is riskier than usual. Groups with fewer than 100 collisions are left out.",
+                      bar_takeaway(tab_bar, dim), bar_box)
             else:
                 bar_box.info("Too few collisions in each group to compare. Widen the filters.")
-            st.caption("Bar: Serious and Fatal share of collisions in each group (Slight is the rest), groups with at least "
-                       "100 collisions.")
 
         # ---- map
-        section("Where do collisions happen?")
+        section("Where do collisions happen?", "Each dot or glow is a place where the police recorded a collision.")
         m1, m2 = st.columns([3, 2])
         level = m1.radio("Severity shown", ["All"] + SEV_ORDER, horizontal=True)
         mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
         uk_map(f if level == "All" else f[f["Severity Label"] == level], mode)
 
         # ---- line chart
-        section("Trends over time")
+        section("Trends over time", "Is it getting busier or more dangerous, and at what time?")
         by, measure = trend_controls(st, "ov_trend")
         if by:
             show(trend_chart(f, by, measure))
+            howto(trend_howto(by, measure), trend_takeaway(f, by, measure))
             if by == "Year" and measure == "Severity share" and not filtered:
                 st.caption("The Serious share rises over the years while the Fatal share stays flat. This probably reflects "
                            "changes in how injuries are recorded, not only a change on the road.")
