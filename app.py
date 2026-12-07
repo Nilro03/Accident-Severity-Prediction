@@ -13,15 +13,17 @@ the folder of app.py itself, or the folder named in the environment variable STA
     stats19_models.py             (written by notebook section 10: the saved model needs it)
     requirements.txt
     STATS19_Streamlit_Cleaned_150K.csv        } needed by every page
-    STATS19_Streamlit_Test_Predictions.csv    }   (Cell D re-exports the predictions of the FINAL model)
-    STATS19_v6_All_Results.csv                }   (written by Cell B)
+    STATS19_Streamlit_Test_Predictions.csv    }   (section 13 of the notebook re-exports the predictions of the FINAL model)
+    STATS19_v6_All_Results.csv                }   (written by section 12b of the notebook)
     STATS19_Balancing_Summary.csv             optional (Model page)
     STATS19_Feature_Importance.csv            optional (Model page)
+    STATS19_Final_Model_Floors.csv            optional (Model page: accuracy-floor trade-off)
+    STATS19_CV_vs_Test_Gap.csv                optional (Model page; worked out from the results file if it is missing)
     STATS19_Best_Model.joblib                 } needed by Predict
-    STATS19_Streamlit_Model_Settings.json     }   (both re-exported by Cell D)
-    STATS19_Model_<Name>.joblib               optional, one per model (notebook Cell F): lets the Predict page switch models
+    STATS19_Streamlit_Model_Settings.json     }   (both re-exported by section 13)
+    STATS19_Model_<Name>.joblib               optional, one per model (notebook section 13b): lets the Predict page switch models
 
-The dashboard follows the FINAL model chosen at the end of the notebook (Cell D). Nothing about the model is
+The dashboard follows the FINAL model chosen at the end of the notebook (section 12, exported in section 13). Nothing about the model is
 hard-coded: name, balancing option, decision-rule weights and the list of predictors are read from the exported files.
 
 THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings > Theme.
@@ -963,7 +965,7 @@ if missing:
     if first_load:
         loader.empty()
     st.error("Missing file(s) in the data folder: " + ", ".join(missing)
-             + ". They are exported by the notebook (sections 18 and 20, Cells B and D).")
+             + ". They are exported by the notebook (sections 12b and 13).")
     data_settings()
     st.stop()
 
@@ -999,7 +1001,7 @@ def has(col):
     return col in acc.columns
 
 
-# ---- test-set predictions (the notebook's Cell D writes the FINAL model into the Best_Model_* columns)
+# ---- test-set predictions (section 13 of the notebook writes the FINAL model into the Best_Model_* columns)
 pred["collision_index"] = pred["collision_index"].astype(str)
 pred["Hour"] = pd.to_datetime(pred["time"].astype(str), format="%H:%M", errors="coerce").dt.hour
 _extra = [c for c in ("police_force_label", "weather_conditions_label", "light_conditions_label") if has(c)]
@@ -1013,6 +1015,19 @@ CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (
 MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]
 # best balancing option of each model, judged on training-only scores (the same rule the notebook uses)
 BESTM = {n: CT[CT["Model"] == n].sort_values("Selection").iloc[-1]["Method"] for n in MODELS}
+
+# ---- over-fitting check (CV vs test): use the exported file if there is one, otherwise work it out from the results table
+if data.get("gap") is None:
+    _g = []
+    for _n in MODELS:
+        _cv = res[(res["Set"] == CVS) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
+        _te = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
+        if len(_cv) and len(_te):
+            _g.append({"Model": _n, "CV accuracy": _cv.iloc[0]["Accuracy"], "Test accuracy (default rule)": _te.iloc[0]["Accuracy"],
+                       "CV F1 (macro)": _cv.iloc[0]["Macro_F1"], "Test F1 (macro, default rule)": _te.iloc[0]["Macro_F1"],
+                       "F1 gap (CV - test)": _cv.iloc[0]["Macro_F1"] - _te.iloc[0]["Macro_F1"]})
+    if _g:
+        data["gap"] = pd.DataFrame(_g)
 
 best_model = str(pred["Best_Model"].iloc[0]) if "Best_Model" in pred else CT.sort_values("Selection").iloc[-1]["Model"]
 best_method = str(pred["Best_Balancing"].iloc[0]) if "Best_Balancing" in pred else BESTM.get(best_model, "")
@@ -1078,7 +1093,7 @@ def missing_files(names):
 def need_files(names, what):
     callout(f"<b>{what} needs {len(names)} more file(s)</b> in the data folder: "
             + ", ".join(f"<code>{html.escape(n)}</code>" for n in names)
-            + ". They are created by the notebook (Cell D re-exports them for the final model).", warn=True)
+            + ". They are created by the notebook (section 13 of the notebook exports them for the final model).", warn=True)
 
 
 def _patch_old_imputers(obj, _seen=None):
@@ -1524,7 +1539,7 @@ def model_file(name):
 
 
 def available_models():
-    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook Cell F."""
+    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook section 13b."""
     ok = {}
     for n in MODELS:
         if n == best_model and (Path(folder) / MODEL_FILE).exists():
@@ -1565,7 +1580,7 @@ def choose_model(best_pipe):
                     help="All three models learned from the same training data. Change the model to see how the result changes.")
     missing = [m for m in MODELS if m not in avail]
     if missing:
-        st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run Cell F in the notebook "
+        st.caption(f"Only the best model is saved so far. To switch to {', '.join(missing)}, run section 13b of the notebook "
                    "(it writes one .joblib file per model) and copy those files into the data folder.")
     name, pipe = best_model, best_pipe
     if pick != best_model and pick in avail:
@@ -2108,8 +2123,8 @@ def reliability_tab():
 
     if all(x is None for x in (fl, gap)):
         callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in
-                (FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in section 14 "
-                "and Cell D) to see the accuracy-floor trade-off and over-fitting check.",
+                (FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in sections 13 and "
+                "13b) to see the accuracy-floor trade-off and over-fitting check.",
                 warn=True)
 
 
