@@ -1797,159 +1797,66 @@ def test_tab():
     st.caption("Importance shows what the model uses, not what causes a severe collision.")
 
 
-MODEL_BLURB = {
-    "Random Forest": "Builds many decision trees on random parts of the data and lets them vote.",
-    "XGBoost": "Builds trees one after another; each new tree corrects the mistakes of the ones before it.",
-    "LightGBM": "Also builds trees one after another, but grows them leaf by leaf, which is faster on large data.",
-}
-OPTION_BLURB = {
-    "No balancing": "Train on the data as it is. Most collisions are Slight, so rare levels are easy to ignore.",
-    "Class weights": "Mistakes on Fatal and Serious count more while learning. No records are added or removed.",
-    "SMOTE (simple)": "Creates synthetic Fatal and Serious examples in the training data only.",
-    "SMOTENC": "Like SMOTE, but treats categories (road type, weather...) as categories, not numbers.",
-    "Borderline-SMOTE": "Creates synthetic examples only near the border between levels.",
-}
-BUILD_STEPS = ["1 · The problem", "2 · Compare the models", "3 · The selected model", "4 · Rare levels", "5 · Decision rule", "6 · How it was selected"]
+def _of100(x):
+    return f"{float(x) * 100:.0f} of 100"
 
 
 def build_tab():
-    st.caption("Pick a step. Each one explains a single decision, in the order it was made. "
-               "Steps 1 to 3 show the three models and the selected one; steps 4 to 6 explain how it was selected "
-               "(on training data only, before the test data were used).")
-    step = st.radio("Step", BUILD_STEPS, horizontal=True, key="build_step", label_visibility="collapsed")
-    sel_cv, sel_te = pcv, pb
-    w = (SETTINGS.get("decision_rule", {}) or {}).get("weights_fatal_serious_slight") or [sel_cv["Wf"], sel_cv["Ws"], 1.0]
+    """The whole model story on one page, top to bottom, in plain words."""
+    # ---------------------------------------------------------------- 1 compare
+    section("Three models were compared", "Same data, same test. All scores are on collisions the models had never seen.", n="1")
+    cols_ = st.columns(len(MODELS))
+    for box, n in zip(cols_, MODELS):
+        t_ = pick_row(T, n, BESTM[n])
+        insight(box, n, _of100(t_["Fatal_recall"]),
+                f"Fatal collisions found<br>Overall correct: {_of100(t_['Accuracy'])}<br>"
+                f"Fatal alerts that were real: {_of100(t_['Fatal_precision'])}")
+    cmp_ = pd.DataFrame([{"Model": n, "Fatal collisions found": float(pick_row(T, n, BESTM[n])["Fatal_recall"]),
+                          "Overall correct": float(pick_row(T, n, BESTM[n])["Accuracy"])} for n in MODELS])
+    long = cmp_.melt(id_vars="Model", var_name="Score", value_name="Value")
+    show(style(px.bar(long, x="Model", y="Value", color="Score", barmode="group",
+                      category_orders={"Model": MODELS}, color_discrete_sequence=[RED, GREY], text_auto=".0%")
+               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 300))
+    st.caption("No model is best at everything: one finds more Fatal collisions, another is more often correct overall.")
 
-    # ------------------------------------------------------------------ 1
-    if step == BUILD_STEPS[0]:
-        section("The problem", "Why accuracy alone is not enough", n="1")
-        sh = acc["Severity"].value_counts(normalize=True)
-        a, b, c = st.columns(3)
-        a.metric("Fatal", pct(sh.get(1, 0)), "someone died", delta_color="off")
-        b.metric("Serious", pct(sh.get(2, 0)), "serious injury", delta_color="off")
-        c.metric("Slight", pct(sh.get(3, 0)), "slight injury", delta_color="off")
-        callout(f"A model that always says <b>Slight</b> is {pct(BASE_ACC)} accurate and never finds a Fatal or Serious collision. "
-                "So the models are judged by how many Fatal and Serious collisions they find (recall) and by macro F1, "
-                "not by accuracy alone.")
-        st.markdown("**What the model does:** it looks at the record of a collision that has already happened and decides "
-                    "whether it was Slight, Serious or Fatal. Driver age, vehicle counts and pedestrian involvement are only "
-                    "known after the collision, so it does **not** predict accidents before they happen.")
+    # ---------------------------------------------------------------- 2 selected
+    section("One model was selected", None, n="2")
+    callout(f"<b>{html.escape(best_model)}</b> with <b>{html.escape(best_method.lower())}</b>. "
+            "It was chosen by a rule fixed <b>before</b> the test, not because it wins every score. "
+            "The other models are close.")
 
-    # ------------------------------------------------------------------ 2: compare
-    elif step == BUILD_STEPS[1]:
-        section("Compare the three models", "Each model with the option that ranked first for it, on the unseen test set", n="2")
-        rows = []
-        for n in MODELS:
-            t_ = pick_row(T, n, BESTM[n])
-            rows.append({"Model": n, "Option": BESTM[n], "Accuracy": t_["Accuracy"], "Macro F1": t_["Macro_F1"],
-                         "Fatal caught": t_["Fatal_recall"], "Serious caught": t_["Serious_recall"],
-                         "Fatal precision": t_["Fatal_precision"]})
-        cmp_df = pd.DataFrame(rows).set_index("Model")
-        html_table(cmp_df, {c: "{:.1%}" for c in cmp_df.columns if c != "Option"}, highlight_max=True)
-        st.caption("Highlighted = highest in each column. Different models lead on different scores: none wins on all.")
-        st.markdown("**Look at one model:**")
-        who = st.radio("Model", MODELS, horizontal=True, key="build_model", label_visibility="collapsed")
-        m_ = BESTM.get(who, "")
-        o, t_ = pick_row(CT, who, m_), pick_row(T, who, m_)
-        st.markdown(f"**{who}**: {MODEL_BLURB.get(who, '')}  \nOption used: **{m_}** (+ decision rule).")
-        tbl = pd.DataFrame({"Training (out-of-fold)": [o["Accuracy"], o["Serious_recall"], o["Fatal_recall"]],
-                            "Unseen test set": [t_["Accuracy"], t_["Serious_recall"], t_["Fatal_recall"]]},
-                           index=["Accuracy", "Serious caught", "Fatal caught"])
-        html_table(tbl, {"*": "{:.1%}"})
-
-    # ------------------------------------------------------------------ 3: selected model
-    elif step == BUILD_STEPS[2]:
-        section("The selected model", f"{best_model} · {best_method} · decision rule (weights {w[0]:.2f} / {w[1]:.2f})", n="3")
-        fp = float(sel_te["Fatal_precision"])
-        a, b, c, d = st.columns(4)
-        a.metric("Accuracy", pct(sel_te["Accuracy"]), f"always Slight: {pct(BASE_ACC)}", delta_color="off")
-        b.metric("Macro F1", f"{float(sel_te['Macro_F1']):.3f}", f"always Slight: {BASE_F1:.3f}", delta_color="off")
-        c.metric("Fatal caught", pct(sel_te["Fatal_recall"]), "always Slight: 0%", delta_color="off")
-        d.metric("Fatal alerts that are real", pct(fp), f"{(1 - fp) * 100:.0f}% are false", delta_color="off")
-        callout(f"The model finds many more Fatal collisions than the baseline, but about <b>{(1 - fp) * 100:.0f}% of its Fatal "
-                "alerts are false</b>, and its accuracy is lower than always guessing Slight. Use it to flag collisions for "
-                "review, not to decide a single case.", warn=True)
-        st.caption("It was selected by a rule fixed on training data, not because it wins every score. "
-                   "Steps 4 to 6 show how.")
-
-    # ------------------------------------------------------------------ 3
-    elif step == BUILD_STEPS[3]:
-        section("Handling the rare levels", f"Five options, shown for {best_model} on the unseen test set", n="4")
-        st.markdown("\n".join(f"- **{k}**: {v}" for k, v in OPTION_BLURB.items()))
-        d = T[T["Model"] == best_model].copy()
-        d["Method"] = pd.Categorical(d["Method"], list(OPTION_BLURB), ordered=True)
-        d = d.sort_values("Method").set_index("Method")[["Accuracy", "Macro_F1", "Fatal_recall", "Fatal_precision"]].astype(float)
-        d.columns = ["Accuracy", "Macro F1", "Fatal caught", "Fatal precision"]
-        d.index.name = "Option"
-        html_table(d, {"*": "{:.1%}"})
-        callout("Without balancing, macro F1 can be slightly higher, but almost no Fatal collision is found. "
-                "The options that balance the data find many more Fatal collisions and give up some accuracy.")
-
-    # ------------------------------------------------------------------ 4
-    elif step == BUILD_STEPS[4]:
-        section("The decision rule", "Choosing the level after the model has given its scores", n="5")
-        st.markdown(f"The model gives a score for each level. The decision rule multiplies the Fatal score by **{w[0]:.2f}** and "
-                    f"the Serious score by **{w[1]:.2f}** (Slight stays 1.00) and picks the highest result. "
-                    "The weights were tuned on training data only, never on the test set.")
-        st.markdown("**Try it:** set the model's scores and see which level is chosen.")
-        c1, c2 = st.columns(2)
-        pf = c1.slider("Fatal score (%)", 0, 30, 10, key="dr_pf")
-        ps = c2.slider("Serious score (%)", 0, 70, 30, key="dr_ps")
-        psl = max(0, 100 - pf - ps)
-        sc_def = {"Fatal": pf, "Serious": ps, "Slight": psl}
-        sc_new = {"Fatal": pf * w[0], "Serious": ps * w[1], "Slight": psl}
-        tbl = pd.DataFrame({"Score": sc_def, "Default rule": sc_def, "Tuned rule": sc_new})
-        tbl.index.name = "Level"
-        html_table(tbl, {"*": "{:.1f}"})
-        st.caption(f"Default rule picks **{max(sc_def, key=sc_def.get)}**; the tuned rule picks **{max(sc_new, key=sc_new.get)}**.")
-        dflt = res[(res["Set"] == CVS) & (res["Rule"] != "Tuned") & (res["Model"] == best_model) & (res["Method"] == best_method)]
-        if len(dflt):
-            dd = dflt.iloc[0]
-            a, b = st.columns(2)
-            a.metric("Accuracy (training data)", pct(sel_cv["Accuracy"]), f"{(sel_cv['Accuracy'] - dd['Accuracy']) * 100:+.0f} pts vs default rule",
-                     delta_color="off")
-            b.metric("Fatal caught (training data)", pct(sel_cv["Fatal_recall"]),
-                     f"{(sel_cv['Fatal_recall'] - dd['Fatal_recall']) * 100:+.0f} pts vs default rule", delta_color="off")
-        st.caption("The rule moves the decision threshold. It trades accuracy against Fatal detection; it does not remove false alarms.")
-
-    # ------------------------------------------------------------------ 5
-    else:
-        section("The selection rule", "Fixed before the test set was used", n="6")
-        st.markdown(f"1. Use training data only (out-of-fold predictions).  \n"
-                    f"2. Keep a combination only if accuracy is at least **{ACC_FLOOR:.0%}** and Serious recall is at least **{SERIOUS_FLOOR:.0%}**.  \n"
-                    "3. Among those, take the one with the highest **Fatal recall** (ties: macro F1, then Fatal precision).  \n"
-                    "4. Refit it on all training data and test it once.")
+    # ---------------------------------------------------------------- 3 how
+    section("How it was chosen", "Three simple rules, applied to the training data only", n="3")
+    a, b, c = st.columns(3)
+    glass(a, "1", "Stay accurate", f"Keep only models that are right at least {ACC_FLOOR * 100:.0f} times out of 100.")
+    glass(b, "2", "Do not ignore Serious", f"Keep only models that find at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious collisions.")
+    glass(c, "3", "Find the most Fatal", "Of the models left, pick the one that finds the most Fatal collisions.")
+    with st.expander("Why these limits?"):
+        st.markdown(f"The {ACC_FLOOR:.0%} and {SERIOUS_FLOOR:.0%} limits are my own choice, not academic standards. "
+                    "Without limits, a model that says Fatal for everything would win.")
+    with st.expander("See every combination that was tried"):
         r = RULE_ALL.head(8).copy()
         r["Option"] = r["Model"] + " · " + r["Method"]
-        r["Eligible"] = r["Eligible"].map({True: "Yes", False: "No"})
+        r["Passed the limits"] = r["Eligible"].map({True: "Yes", False: "No"})
         r.index = [f"{i + 1}" + (" ★" if i == 0 else "") for i in range(len(r))]
         r.index.name = "Rank"
-        out = r[["Option", "Accuracy", "Serious_recall", "Eligible", "Fatal_recall"]].rename(
-            columns={"Serious_recall": "Serious caught", "Fatal_recall": "Fatal caught"})
-        html_table(out, {"Accuracy": "{:.1%}", "Serious caught": "{:.1%}", "Fatal caught": "{:.1%}"})
-        st.caption(f"Top 8 of {len(RULE_ALL)} combinations, training data only. ★ = selected. "
-                   f"{int(RULE_ALL['Eligible'].sum())} of {len(RULE_ALL)} met both limits.")
-        if len(RULE_ALL) > 1:
-            gap = float(RULE_ALL.iloc[0]["Fatal_recall"]) - float(RULE_ALL.iloc[1]["Fatal_recall"])
-            callout(f"The gap between rank 1 and rank 2 is only {gap * 100:.1f} points of Fatal recall, so they are practically "
-                    "equal. The rule gives a clear, pre-set way to choose; it does not prove one model is better.", warn=gap < 0.02)
-        with st.expander("Why these limits?"):
-            st.markdown(f"The {ACC_FLOOR:.0%} accuracy and {SERIOUS_FLOOR:.0%} Serious-recall limits are my own selection "
-                        "constraints, not academic standards. Accuracy of about 70% is what guessing in proportion to the class "
-                        "shares would give, and 25% Serious recall is about one and a half times what such guessing would find. "
-                        "Without limits, a model that says Fatal for everything would win on Fatal recall.")
+        out = r[["Option", "Accuracy", "Serious_recall", "Passed the limits", "Fatal_recall"]].rename(
+            columns={"Serious_recall": "Serious found", "Fatal_recall": "Fatal found"})
+        html_table(out, {"Accuracy": "{:.1%}", "Serious found": "{:.1%}", "Fatal found": "{:.1%}"})
+        st.caption("Training data only. ★ = selected. The top two are very close.")
+    w = (SETTINGS.get("decision_rule", {}) or {}).get("weights_fatal_serious_slight") or [pcv["Wf"], pcv["Ws"], 1.0]
+    with st.expander("The decision rule in plain words"):
+        st.markdown(f"The model gives a score for Fatal, Serious and Slight. Before choosing, the Fatal score is multiplied by "
+                    f"**{w[0]:.2f}** and the Serious score by **{w[1]:.2f}**. This stops the model from calling too many "
+                    "collisions Fatal. The numbers were found on training data only.")
 
-        st.markdown("**Why the other models were not selected**")
-        sel_o = pick_row(CT, best_model, best_method)
-        for n in MODELS:
-            if n == best_model:
-                continue
-            o_, t_ = pick_row(CT, n, BESTM[n]), pick_row(T, n, BESTM[n])
-            diff = (float(sel_o["Fatal_recall"]) - float(o_["Fatal_recall"])) * 100
-            more = (f" On the test set it found more Fatal collisions ({pct(t_['Fatal_recall'])} against {pct(pb['Fatal_recall'])}), "
-                    f"with accuracy {pct(t_['Accuracy'])}; the choice was fixed on training data first, so it was not changed."
-                    if float(t_["Fatal_recall"]) > float(pb["Fatal_recall"]) else "")
-            st.markdown(f"- **{n}**: Fatal recall on training data {diff:.1f} points lower.{more}")
+    # ---------------------------------------------------------------- 4 careful
+    fp = float(pb["Fatal_precision"])
+    section("Be careful when using it", None, n="4")
+    callout(f"The selected model finds <b>{_of100(pb['Fatal_recall'])}</b> Fatal collisions, but only about "
+            f"<b>{_of100(fp)}</b> of its Fatal alerts are real. Use it to flag collisions for review, "
+            "not to decide a single case. It also works on collisions that are already recorded: it does not predict "
+            "accidents before they happen.", warn=True)
 
     fs_ = data.get("fs")
     if fs_ is not None and {"Feature", "RF_Importance", "Selected"} <= set(fs_.columns):
@@ -1961,7 +1868,6 @@ def build_tab():
                          color_discrete_map={"Kept": ACCENT, "Dropped": GREY})
             fig.update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None)
             show(style(fig, 420))
-            st.caption("Random Forest ranking combined with feature elimination (training data only).")
 
 
 def reliability_tab():
@@ -2017,7 +1923,7 @@ def model_page():
         hero("The model", "How well does the model work?",
              "How well the selected model works on collisions it has never seen, whether the scores hold up, "
              "and how it was chosen, one step at a time.")
-        t2, t1, t3 = st.tabs(["Compare and choose (step by step)", "Selected model: how accurate?", "How reliable is it?"])
+        t2, t1, t3 = st.tabs(["The models", "Details: accuracy", "Details: reliability"])
         with t1:
             test_tab()
         with t3:
