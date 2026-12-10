@@ -942,7 +942,7 @@ def _first_existing(*names):
 
 
 FILE_ACC = _first_existing(FILE_ACC, "STATS19_Streamlit_Cleaned_150K.csv")
-FILE_RES = _first_existing(FILE_RES, "STATS19_All_15_Experiments.csv")
+FILE_RES = _first_existing("STATS19_All_15_Experiments.csv", FILE_RES)
 
 REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
 OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("floor", FILE_FLOOR),
@@ -1038,6 +1038,12 @@ def rule_table(df):
     return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1", "Fatal_precision"], ascending=False).reset_index(drop=True)
 
 
+_need = {"Accuracy", "Serious_recall", "Fatal_recall", "Macro_F1", "Fatal_precision"} - set(CT.columns)
+if _need or CT.empty:
+    st.error(f"The results file ({FILE_RES}) is not the v10 one: it has no column(s) {sorted(_need)} or no tuned test/out-of-fold rows. "
+             "Copy STATS19_All_15_Experiments.csv from the v10 notebook into the data folder and rerun.")
+    data_settings()
+    st.stop()
 RULE_ALL = rule_table(CT[CT["Model"].isin(MODELS)])
 BESTM = {n: RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"] for n in MODELS}
 
