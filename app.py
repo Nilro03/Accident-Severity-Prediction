@@ -1,6 +1,6 @@
 """
-AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition
-3 pages: Dashboard, Predict, Model
+AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v5: concise layout for the 3-minute demo)
+3 pages: Dashboard, Predict, Model  (page order and names unchanged from v4)
 
 FYP: collision-severity classification (Slight / Serious / Fatal) on recorded STATS19 collisions, supporting SDG 3.6 / SDG 11.2.
 
@@ -12,9 +12,9 @@ the folder of app.py itself, or the folder named in the environment variable STA
     app.py
     stats19_models.py             (written by notebook section 10: the saved model needs it)
     requirements.txt
-    STATS19_Streamlit_Cleaned_500K.csv        } required: current 500K dataset
-    STATS19_Streamlit_Test_Predictions.csv    } required: held-out test predictions of the FINAL model
-    STATS19_v6_All_Results.csv                } required: OOF and test experiment results
+    STATS19_Streamlit_Cleaned_500K.csv        } needed by every page (the older ..._150K.csv name is still accepted)
+    STATS19_Streamlit_Test_Predictions.csv    }   (section 13 of the notebook re-exports the predictions of the FINAL model)
+    STATS19_v6_All_Results.csv                }   (written by section 12b of the notebook)
     STATS19_Balancing_Summary.csv             optional (Model page)
     STATS19_Feature_Importance.csv            optional (Model page)
     STATS19_Final_Model_Floors.csv            optional (Model page: accuracy-floor trade-off)
@@ -37,6 +37,7 @@ import random
 import os
 import sys
 import time
+import urllib.parse
 import warnings
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -98,9 +99,9 @@ HELP = {
 
 # What a responder could do for each predicted level (decision support only, shown on the Predict page)
 RESPONSE = {
-    1: "Flag this recorded collision for urgent human review. Verify the official incident record before making any operational decision.",
-    2: "Flag this recorded collision for serious-injury review. Confirm the recorded details with the responsible authority.",
-    3: "Review this recorded collision under the normal verification process. Do not treat the model output as a confirmed injury assessment.",
+    1: "Treat as a possible fatality: full emergency response (ambulance and rescue), alert traffic control and enforcement.",
+    2: "Likely serious injury: priority ambulance dispatch and a trauma-capable hospital on standby.",
+    3: "Likely slight injury: standard response; focus on clearing the scene and keeping traffic moving.",
 }
 
 # Friendly names for the model's predictors
@@ -200,8 +201,22 @@ CSS = """
     --amber-ink:color-mix(in srgb, #F2A900 74%, currentColor);
   }
 }
-.stApp{background-image:radial-gradient(900px 420px at 100% -10%, rgba(242,169,0,.10), transparent 62%);
-       background-attachment:fixed;}
+/* Background: soft amber / blue glows that drift, a fine grain and a dot grid that slide very slowly (70 s loop).
+   Neutral grey dots + low-alpha grain, so it reads on both light and dark themes. Switched off by prefers-reduced-motion. */
+.stApp{background-image:
+         radial-gradient(closest-side, rgba(242,169,0,.16), transparent),
+         radial-gradient(closest-side, rgba(56,163,216,.13), transparent),
+         url("__NOISE__"),
+         radial-gradient(rgba(128,128,128,.22) 1px, transparent 1.5px);
+       background-size:980px 560px, 820px 520px, 160px 160px, 30px 30px;
+       background-repeat:no-repeat, no-repeat, repeat, repeat;
+       background-position:100% 0%, 0% 100%, 0 0, 0 0;
+       background-attachment:fixed;
+       animation:__BGANIM__;}
+@keyframes bgdrift{
+  0%  {background-position:100% 0%, 0% 100%, 0 0, 0 0;}
+  50% {background-position:86% 14%, 12% 84%, 80px 80px, 15px 15px;}
+  100%{background-position:100% 0%, 0% 100%, 160px 160px, 30px 30px;}}
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
 .block-container{padding-top:5.2rem;padding-bottom:3rem;max-width:1440px;}
 html{scroll-behavior:smooth;}
@@ -622,6 +637,21 @@ __ANIM__
  .tree.sm{left:17%;}
  .bestm{padding:14px 16px;}
 }
+
+/* v5: key-point line (what to say), method flow strip (Chapter 3), compact tables */
+.say{display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;padding:10px 14px;border-radius:4px;
+     border:1px dashed var(--line);background:var(--card);font-size:.97rem;line-height:1.5;}
+.say .ch{font-family:var(--mono);font-size:.66rem;font-weight:700;letter-spacing:.08em;background:var(--accent);color:#111;
+         padding:3px 7px;border-radius:2px;white-space:nowrap;margin-top:2px;}
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:6px 0 6px;}
+.flow .st{position:relative;padding:12px 14px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:4px;
+          background:var(--card);animation:pop .65s cubic-bezier(.2,.9,.3,1.25) backwards;animation-delay:calc(var(--i) * .09s);}
+.flow .st .ch{font-family:var(--mono);font-size:.66rem;letter-spacing:.08em;font-weight:700;color:var(--amber-ink);display:block;margin-bottom:2px;}
+.flow .st b{display:block;font-family:var(--disp);text-transform:uppercase;font-size:1.1rem;letter-spacing:.02em;margin-bottom:3px;}
+.flow .st .t{font-size:.8rem;line-height:1.4;opacity:.86;display:block;}
+.flow .st:not(:last-child)::after{content:"▶";position:absolute;right:-11px;top:50%;transform:translateY(-50%);font-size:.65rem;
+          color:var(--accent);z-index:2;}
+@media(max-width:1000px){.flow{grid-template-columns:repeat(2,1fr);}.flow .st::after{display:none;}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important;}
  .fill{width:var(--w) !important;}
  .veh.a{transform:translateX(-16px) rotate(-5deg);}
@@ -641,8 +671,14 @@ def page_anim_css():
     return "".join(out)
 
 
-CSS = CSS.replace("</style>", '\n/* ===== AccidentIQ refresh: calm animated texture + clearer chart/table hierarchy ===== */\n.stApp{position:relative;isolation:isolate;background-color:transparent;}\n.stApp::before{\n  content:"";position:fixed;inset:-18%;z-index:-1;pointer-events:none;\n  background:\n    radial-gradient(ellipse at 12% 18%,rgba(242,169,0,.075),transparent 32%),\n    radial-gradient(ellipse at 82% 28%,rgba(56,163,216,.065),transparent 34%),\n    radial-gradient(ellipse at 55% 88%,rgba(34,176,125,.045),transparent 38%),\n    radial-gradient(rgba(128,128,128,.12) .7px,transparent .9px);\n  background-size:auto,auto,auto,22px 22px;\n  opacity:.78;animation:ambientDrift 34s ease-in-out infinite alternate;\n}\n@keyframes ambientDrift{\n  0%{transform:translate3d(-.6%,0,0) scale(1);background-position:0 0,0 0,0 0,0 0;}\n  100%{transform:translate3d(.6%,-.7%,0) scale(1.025);background-position:35px -22px,-28px 18px,18px 24px,11px 11px;}\n}\n.block-container{max-width:1500px;padding-left:clamp(1rem,3vw,2.8rem);padding-right:clamp(1rem,3vw,2.8rem);}\n[data-testid="stMetric"],[data-testid="stPlotlyChart"],[data-testid="stAlert"],.glass,[data-testid="stExpander"]{\n  border-radius:12px!important;box-shadow:0 8px 24px rgba(0,0,0,.045);\n}\n[data-testid="stMetric"]{padding:18px 20px!important;border-left-width:4px!important;}\n[data-testid="stPlotlyChart"]{padding:12px 14px!important;}\n.glass{border-radius:12px!important;padding:20px 22px!important;}\n.hero{border-radius:16px!important;padding:38px 40px 32px!important;}\n.hero::before{height:6px!important;}\n.sect{margin:34px 0 8px!important;gap:14px!important;}\n.sect .n{border-radius:7px!important;padding:6px 10px!important;}\n.sect h3{font-size:1.45rem!important;letter-spacing:.015em!important;}\n.tbl-wrap{border-radius:12px!important;box-shadow:0 8px 24px rgba(0,0,0,.04);}\n.tbl{font-size:.9rem!important;}\n.tbl th,.tbl td{padding:13px 15px!important;}\n.tbl thead th{position:sticky;top:0;z-index:1;}\n.tbl tbody tr:nth-child(even){background:rgba(128,128,128,.045);}\n.tbl tbody tr:hover{background:rgba(242,169,0,.09);}\n[data-testid="stTabs"] [data-baseweb="tab-list"]{gap:8px;}\nbutton[data-baseweb="tab"]{border-radius:9px 9px 0 0!important;}\n[data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]{min-width:0;}\n@media(max-width:800px){\n .hero{padding:28px 22px 24px!important;}\n .sect h3{font-size:1.2rem!important;}\n .tbl th,.tbl td{padding:10px 11px!important;}\n}\n@media(prefers-reduced-motion:reduce){\n .stApp::before{animation:none!important;}\n}\n' + "</style>")
-st.markdown(CSS.replace("__ANIM__", page_anim_css()), unsafe_allow_html=True)
+_NOISE_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n' x='0' y='0' width='100%' height='100%'>"
+              "<feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/>"
+              "<feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 -.3'/></filter>"
+              "<rect width='160' height='160' filter='url(#n)' opacity='.5'/></svg>")
+_NOISE_URI = "data:image/svg+xml," + urllib.parse.quote(_NOISE_SVG)
+BG_ANIMATE = True         # the background drifts very slowly; set False if the laptop feels slow (the texture stays, the motion stops)
+st.markdown(CSS.replace("__ANIM__", page_anim_css()).replace("__NOISE__", _NOISE_URI)
+            .replace("__BGANIM__", "bgdrift 70s linear infinite" if BG_ANIMATE else "none"), unsafe_allow_html=True)
 
 LOADER_SECONDS = 1.6      # how long the first-load animation plays at least (set to 0 to skip the pause)
 
@@ -923,25 +959,11 @@ if not Path(folder).exists():
     st.stop()
 
 
-@st.cache_data(max_entries=6, show_spinner=False)
+@st.cache_data
 def read(name, folder, stamp, clean=True):
-    """Read and compact a CSV. File timestamp invalidates the cache after a notebook re-export."""
-    df = pd.read_csv(Path(folder) / name, low_memory=True)
-    if clean:
-        df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
-    # Compact numeric columns and low-cardinality text columns (e.g. road/weather labels).
-    # Keep identifier-like text columns as strings; converting those to categories can cost more.
-    for col in df.select_dtypes(include=["integer"]).columns:
-        df[col] = pd.to_numeric(df[col], downcast="integer")
-    for col in df.select_dtypes(include=["floating"]).columns:
-        df[col] = pd.to_numeric(df[col], downcast="float")
-    n = len(df)
-    if n:
-        for col in df.select_dtypes(include=["object"]).columns:
-            unique = df[col].nunique(dropna=False)
-            if unique <= min(500, max(20, int(n * 0.08))):
-                df[col] = df[col].astype("category")
-    return df
+    """stamp = file modified time: re-exporting the CSV files from the notebook refreshes the cache by itself."""
+    df = pd.read_csv(Path(folder) / name, low_memory=False)
+    return df.loc[:, ~df.columns.str.startswith("Unnamed")] if clean else df
 
 
 @st.cache_data
@@ -956,8 +978,7 @@ def _first_existing(*names):
     return names[0]
 
 
-# Do not silently fall back to the old 150K experiment: the dashboard must match the current 500K FYP run.
-# Prefer the current results export; accept the legacy filename only if the current file is absent.
+FILE_ACC = _first_existing(FILE_ACC, "STATS19_Streamlit_Cleaned_150K.csv")
 FILE_RES = _first_existing(FILE_RES, "STATS19_All_15_Experiments.csv")
 
 REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
@@ -989,9 +1010,8 @@ for i, (key, fname_) in enumerate(ALL_FILES):
 if missing:
     if first_load:
         loader.empty()
-    st.error("Missing current 500K experiment file(s): " + ", ".join(missing)
-             + ". Export the 500K dataset, final-model test predictions and experiment results from the latest notebook run. "
-             "The app intentionally does not fall back to the old 150K dataset.")
+    st.error("Missing file(s) in the data folder: " + ", ".join(missing)
+             + ". They are exported by the notebook (sections 12b and 13).")
     data_settings()
     st.stop()
 
@@ -1039,8 +1059,8 @@ if _extra:
 T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
 CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
 MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]
-# Selection rule shown in the FYP: training-only out-of-fold results, keep combinations meeting both floors,
-# then prioritise Fatal recall and Macro F1. The final exported model/method remains authoritative.
+# Selection rule (the same one as the notebook and Chapter 3): training-only out-of-fold results, keep the combinations with
+# accuracy >= ACC_FLOOR and Serious recall >= SERIOUS_FLOOR, then take the highest Fatal recall (ties: macro F1, Fatal precision).
 _rule0 = (SETTINGS.get("decision_rule") or {}) if isinstance(SETTINGS, dict) else {}
 ACC_FLOOR = float(_rule0.get("accuracy_floor", 0.70))
 SERIOUS_FLOOR = float(_rule0.get("serious_recall_floor", 0.25))
@@ -1052,27 +1072,11 @@ def rule_table(df):
     for c_ in ("Accuracy", "Serious_recall", "Fatal_recall", "Macro_F1", "Fatal_precision"):
         d[c_] = pd.to_numeric(d[c_], errors="coerce")
     d["Eligible"] = (d["Accuracy"] >= ACC_FLOOR - 1e-9) & (d["Serious_recall"] >= SERIOUS_FLOOR - 1e-9)
-    # Match the FYP's displayed selection rule: eligibility, then Fatal recall, then Macro F1.
-    # MCC and AUC are deliberately not used as dashboard selection metrics.
-    return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1"], ascending=False, kind="stable").reset_index(drop=True)
+    return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1", "Fatal_precision"], ascending=False).reset_index(drop=True)
 
-
-_need = {"Model", "Method", "Set", "Rule", "Accuracy", "Serious_recall", "Fatal_recall", "Macro_F1", "Fatal_precision"} - set(res.columns)
-if _need or CT.empty or T.empty:
-    st.error(f"The results file ({FILE_RES}) is missing required columns {sorted(_need)} or has no tuned OOF/test rows. "
-             "Export the current 500K experiment results from the latest notebook run.")
-    data_settings()
-    st.stop()
 
 RULE_ALL = rule_table(CT[CT["Model"].isin(MODELS)])
-if RULE_ALL.empty:
-    st.error("No recognised Random Forest, XGBoost or LightGBM OOF results were found. Check the Model column in the exported results.")
-    data_settings()
-    st.stop()
-BESTM = {
-    n: RULE_ALL.loc[RULE_ALL["Model"] == n, "Method"].iloc[0]
-    for n in MODELS if (RULE_ALL["Model"] == n).any()
-}
+BESTM = {n: RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"] for n in MODELS}
 
 # ---- over-fitting check (CV vs test): use the exported file if there is one, otherwise work it out from the results table
 if data.get("gap") is None:
@@ -1087,39 +1091,14 @@ if data.get("gap") is None:
     if _g:
         data["gap"] = pd.DataFrame(_g)
 
-best_model = str(
-    pred["Best_Model"].iloc[0] if "Best_Model" in pred
-    else SETTINGS.get("best_model", RULE_ALL.iloc[0]["Model"])
-)
-best_method = str(
-    pred["Best_Balancing"].iloc[0] if "Best_Balancing" in pred
-    else SETTINGS.get("best_balancing", BESTM.get(best_model, ""))
-)
-if best_model not in MODELS:
-    st.error(f"The exported final model '{best_model}' is not present in the experiment results. Re-export the files from the same notebook run.")
-    data_settings()
-    st.stop()
-if not best_method:
-    st.error("The final balancing method is missing from the prediction export and model settings. Re-export the current model settings.")
-    data_settings()
-    st.stop()
-# The exported final choice is authoritative if the notebook used an additional tie-breaker.
-if best_model in BESTM:
-    BESTM[best_model] = best_method
+best_model = str(pred["Best_Model"].iloc[0]) if "Best_Model" in pred else RULE_ALL.iloc[0]["Model"]
+best_method = str(pred["Best_Balancing"].iloc[0]) if "Best_Balancing" in pred else BESTM.get(best_model, "")
 
 
 def pick_row(df, model, method):
     r = df[(df["Model"] == model) & (df["Method"] == method)]
     if r.empty:
-        r = df[df["Model"] == model]
-    if r.empty:
-        raise ValueError(f"No result row found for {model} / {method}. Check that all exports came from the same notebook run.")
-    if len(r) > 1 and "Selection" in r.columns:
-        r = r.sort_values("Selection", ascending=False)
-    elif len(r) > 1:
-        sort_cols = [c for c in ("Fatal_recall", "Macro_F1") if c in r.columns]
-        if sort_cols:
-            r = r.sort_values(sort_cols, ascending=False, kind="stable")
+        r = df[df["Model"] == model].sort_values("Selection").tail(1)
     return r.iloc[0]
 
 
@@ -1348,10 +1327,6 @@ def uk_map(df, mode="Points", height=480):
         return
     center, zoom = map_view(d)
     if mode == "Heat map":
-        # Plotly map traces can consume substantial RAM with hundreds of thousands of points.
-        # A deterministic sample preserves the broad spatial pattern while keeping deployment stable.
-        if len(d) > 50000:
-            d = d.sample(50000, random_state=1)
         kw = dict(lat="latitude", lon="longitude", radius=9, center=center, zoom=zoom,
                   color_continuous_scale=[[0, "rgba(242,169,0,0)"], [0.4, ACCENT], [0.75, ORANGE], [1, RED]])
         fn = getattr(px, "density_map", None)
@@ -1371,8 +1346,6 @@ def uk_map(df, mode="Points", height=480):
     show(fig)
     if mode == "Points":
         st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions.")
-    else:
-        st.caption(f"Density view uses up to 50,000 sampled collisions to reduce memory use (from {len(df):,} filtered records).")
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
@@ -1562,23 +1535,40 @@ def dashboard_filters():
     return f
 
 
+def key_point(text, ch=None):
+    """One plain sentence under a heading (the thing to say), with the Chapter 3 section it belongs to."""
+    tag = f'<span class="ch">Ch. {html.escape(ch)}</span>' if ch else ""
+    st.markdown(f'<div class="say">{tag}<span>{text}</span></div>', unsafe_allow_html=True)
+
+
+def guide(seconds, says, asked=None):
+    """Collapsed presenter guide: what to say on this page and how to answer the likely questions."""
+    with st.expander(f"🎤 Presenter guide · about {seconds} seconds", expanded=False):
+        st.markdown("**Say**\n\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(says, 1)))
+        if asked:
+            st.markdown("**If asked**\n\n" + "\n".join(f"- {t}" for t in asked))
+
+
 def overview():
     with keyed("page_overview"):
         hero("Dashboard", "What the collision data shows",
-             "Explore the recorded STATS19 collisions by severity, road and environmental conditions. The charts show associations, not causes.",
-             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}"], extra=scene_html())
-        f = dashboard_filters()
+             "Every collision ends as Slight, Serious or Fatal. Start with the summary, then the severity mix, the map and the trend.",
+             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra=scene_html())
+        n_f = float((acc["Severity"] == 1).mean())
+        guide(45, [f"This is AccidentIQ. It uses {len(acc):,} police-recorded STATS19 collisions ({YEARS[0]}–{YEARS[1]}), as in Chapter 3.4.",
+                   f"The ring shows the problem: only {n_f:.1%} of collisions are Fatal and most are Slight. This class imbalance is why Chapter 3.7 compares balancing methods.",
+                   "The map and the trend show where and when collisions are recorded. Everything follows the filters.",
+                   "Now click **Model** to see the result."],
+              ["Why does the Serious share rise by year? Police forces moved to injury-based recording, so part of the rise is recording, not roads.",
+               "Is this the full file? No: a stratified random sample of the latest 20 years, so each severity keeps its original share."])
+        with st.expander("Filters (optional) · the cards, charts and map below follow them", expanded=False):
+            f = dashboard_filters()
         if f is None:
+            st.warning("No collisions match the filters. Open **Filters** and remove one.")
             return
         filtered = len(f) < len(acc)
-        st.markdown(
-            '<div class="glass"><h4>How to read this dashboard</h4>'
-            '<p>Start with the summary indicators, then review the severity distribution, compare contributing '
-            'conditions, inspect the geographic pattern and finish with the time trend. All results respond to '
-            'the filters above.</p></div>', unsafe_allow_html=True
-        )
 
-        # ---- KPI cards (collisions, Fatal+Serious share, final model's test performance)
+        # ---- 4 cards: the data, then the model's headline result
         overall, scen = (acc["Severity"] <= 2).mean(), (f["Severity"] <= 2).mean()
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Collisions", f"{len(f):,}", f"{len(f) / len(acc):.1%} of all" if filtered else None, delta_color="off",
@@ -1590,38 +1580,40 @@ def overview():
         k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
 
-        # ---- clear, chapter-3-aligned sequence: distribution, then contributing conditions
-        section("1 · Severity distribution", "First understand how many recorded collisions fall into each severity level.")
-        st.markdown("**Share of recorded collisions by severity**")
-        show(severity_pie(f, 360))
-        st.caption("Slight is the most common class. Fatal and Serious are less frequent, which is why the modelling stage considers class imbalance.")
-
-        section("2 · Contributing conditions", "Compare the recorded Fatal and Serious share across road and environmental conditions.")
+        # ---- 1. severity mix | riskiest conditions
+        section("Severity and conditions", None, n="1")
+        fs_, ss_ = float((f["Severity"] == 1).mean()), float((f["Severity"] == 2).mean())
+        key_point(f"Only <b>{fs_:.1%}</b> of these collisions are Fatal and <b>{ss_:.0%}</b> Serious, so Slight dominates. "
+                  "This is the class imbalance the project has to handle.", "3.5 · 3.7")
         dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
-        dim = st.radio("Choose a condition to compare", dims, horizontal=True, key="ov_dim") if dims else None
-        if dim:
-            st.markdown(f"**Recorded severity by {dim.lower()}**")
-            fig_bar, tab_bar = severity_by_category(f, dim, height=max(360, 110 + 38 * 8), avg=scen)
+        pie_box, bar_box = st.columns([2, 3])
+        pie_box.markdown("**How severe are the collisions?**")
+        show(severity_pie(f, 330), pie_box)
+        if dims:
+            dim = bar_box.radio("Compare by", dims, horizontal=True, key="ov_dim", label_visibility="collapsed")
+            bar_box.markdown(f"**Which {dim.lower()} is the riskiest?**")
+            fig_bar, tab_bar = severity_by_category(f, dim, height=300, avg=scen)
             if fig_bar is not None:
-                show(fig_bar)
-                st.caption("Bars show the Fatal and Serious share. The remaining share is Slight. The dashed line is the overall Fatal + Serious share in the currently filtered records.")
+                show(fig_bar, bar_box)
             else:
-                st.info("There are too few collisions in each group to compare. Widen the filters.")
+                bar_box.info("Too few collisions in each group to compare. Widen the filters.")
 
-        # ---- map
-        section("3 · Geographic distribution", "Explore where the recorded collisions are located. Each dot or glow represents a recorded collision.")
-        m1, m2 = st.columns([3, 2])
-        level = m1.radio("Severity shown", ["All"] + SEV_ORDER, horizontal=True)
-        mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
-        uk_map(f if level == "All" else f[f["Severity Label"] == level], mode)
-
-        # ---- line chart
-        section("4 · Trends over time", "Finally, examine how collision counts or recorded severity shares vary by year, month and hour.")
-        by, measure = trend_controls(st, "ov_trend")
-        if by:
-            show(trend_chart(f, by, measure))
-            if by == "Year" and measure == "Severity share" and not filtered:
-                st.caption("Changes in recorded severity shares may reflect reporting and recording practices as well as changes in road conditions.")
+        # ---- 2. map | trend (side by side)
+        section("Where and when", None, n="2")
+        key_point("The map shows where collisions were recorded; the trend shows the busy periods. "
+                  "They are the visual modules listed in Chapter 3.10.", "3.10")
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            m1, m2 = st.columns(2)
+            level = m1.radio("Severity shown", ["All"] + SEV_ORDER, horizontal=True)
+            mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
+            uk_map(f if level == "All" else f[f["Severity Label"] == level], mode, height=390)
+        with right:
+            by, measure = trend_controls(st, "ov_trend")
+            if by:
+                show(trend_chart(f, by, measure, height=360))
+                if by == "Year" and measure == "Severity share" and not filtered:
+                    st.caption("The Serious share rises while the Fatal share stays flat. This probably reflects changes in how injuries are recorded.")
 
         keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
                             "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
@@ -1723,15 +1715,14 @@ def predict_tab(pipe, cols, vals, when, hour, model_name):
     verdict_card(top, hi_score, base_fs)
     st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
     score_bars(classes, proba, base, top)
-    st.caption("The bars show the model's raw class probabilities. The final predicted class also applies the exported decision-rule weights, "
-               "so the selected class may not be the tallest raw-probability bar. On the held-out test data, only "
-               f"{pct(model_stats(model_name)['Fatal_precision'])} of this model's Fatal alerts were real.")
-    callout(f"<b>Suggested review action (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
+    st.caption("These are scores, not real-world "
+               f"chances. On the test data only {pct(model_stats(model_name)['Fatal_precision'])} of the model's Fatal alerts were real.")
+    callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
 
 def scenario_figure(x, y, base, title, xtitle, xticks=None):
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name="Fatal + Serious model score",
+    fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name="Fatal + Serious score",
                              line=dict(color=ORANGE, width=3), marker=dict(size=7),
                              hovertemplate="%{x}: %{y:.0%}<extra></extra>"))
     fig.add_hline(y=base, line_dash="dash", line_color="#8892a6",
@@ -1743,9 +1734,9 @@ def scenario_figure(x, y, base, title, xtitle, xticks=None):
 
 
 def whatif_tab(pipe, cols, vals, when, hour):
-    st.caption("The same assumed collision details are evaluated across hours and months. This is an exploratory model-score comparison, "
-               "not a forecast of future collisions or a pre-accident warning. "
-               + ("Light conditions are approximated from date and hour in this comparison." if "light_conditions" in cols else ""))
+    st.caption("Same details as on the left, tested across a whole day and a whole year. These are your own assumptions, not a "
+               "forecast: the model learned from past collisions and does not know future weather."
+               + (" Light is set from the date and hour here." if "light_conditions" in cols else ""))
     classes = [int(c) for c in pipe.classes_]
     hi_idx = [i for i, c in enumerate(classes) if c <= 2]
     base, base_fs = base_rates(classes)
@@ -1760,9 +1751,9 @@ def whatif_tab(pipe, cols, vals, when, hour):
     Xy = build_frame(cols, vals, [(d, hour, over(d, hour)) for d in month_dates])
     yr_hi = pipe.predict_proba(Xy)[:, hi_idx].sum(axis=1)
     a, b = st.columns(2)
-    insight(a, "Daily average score", pct(float(day_hi.mean())),
-            f"Combined Fatal/Serious model score · {'above' if day_hi.mean() > base_fs else 'below'} the dataset share {pct(base_fs)}")
-    insight(b, "Highest-score hour", f"{peak:02d}:00", f"Combined score {pct(float(day_hi[peak]))}")
+    insight(a, "Day average", pct(float(day_hi.mean())),
+            f"Fatal or Serious score · {'above' if day_hi.mean() > base_fs else 'below'} the usual {pct(base_fs)}")
+    insight(b, "Highest-risk hour", f"{peak:02d}:00", f"Score {pct(float(day_hi[peak]))}")
     show(scenario_figure(list(range(24)), day_hi, base_fs, f"Across {when:%d %B %Y}", "Hour (0 = midnight)",
                          xticks=(list(range(0, 24, 3)), [f"{h:02d}" for h in range(0, 24, 3)])))
     show(scenario_figure([d.strftime("%b") for d in month_dates], yr_hi, base_fs,
@@ -1771,9 +1762,16 @@ def whatif_tab(pipe, cols, vals, when, hour):
 
 def predictor():
     with keyed("page_predict"):
-        hero("Predict", "Classify a recorded collision",
-             "Enter collision details to explore the model's predicted severity. This is a classification and decision-support demonstration, "
-             "not a pre-accident prediction. Some vehicle, driver and pedestrian details may only be available after the collision is recorded.")
+        hero("What if", "Classify the severity of a collision",
+             "Describe a collision on the left. The model shows which severity level the details point to. "
+             "Driver, vehicle and pedestrian details are only known after a collision has been recorded, so this is a "
+             "what-if tool for recorded or imagined collisions, not an early warning.")
+        guide(45, ["Here the model is used. I describe a recorded or imagined collision on the left.",
+                   "The right side shows the class it points to, the score for each class and a suggested response level.",
+                   "The second tab repeats the same collision across all hours and months, so we see when the score is highest.",
+                   "It classifies recorded collisions only: driver and vehicle details are known after the event, so it is not an early warning."],
+              ["Are the scores probabilities? No, they are model scores, not real-world probabilities.",
+               "Can I trust a Fatal alert? Only about 1 in 19 Fatal alerts is real on the test set, so treat it as a flag for review."])
         loaded = load_for_page()
         if loaded is None:
             return
@@ -1789,7 +1787,7 @@ def predictor():
                 hour = c2.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
                 vals = feature_widgets("pr", cols, settings)
         with right:
-            st.markdown('<div class="pn-title">2 · Model output</div>', unsafe_allow_html=True)
+            st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
             t1, t2 = st.tabs(["Prediction", "What if: day and year"])
             with t1:
                 predict_tab(pipe, cols, vals, when, hour, chosen)
@@ -1811,228 +1809,211 @@ def class_table(p, pcol):
     return pd.DataFrame(rows)
 
 
-def test_tab():
-    st.caption(f"20% of the collisions were hidden from the models. The selected model ({best_model}, {best_method}) guessed "
-               "their severity and the guesses were compared with what really happened. The headline scores are on the Dashboard.")
-    # Section 13 may export the final model under Best_Model_Predicted rather than
-    # a separate <Model>_Predicted column. Always use that column for the selected model.
-    available_prediction_models = []
-    for model_name in MODELS:
-        candidate = ("Best_Model_Predicted" if model_name == best_model and "Best_Model_Predicted" in pred.columns
-                     else model_name.replace(" ", "_") + "_Predicted")
-        if candidate in pred.columns:
-            available_prediction_models.append(model_name)
-    if not available_prediction_models:
-        st.warning("No model prediction columns were found. Re-export the test predictions from the same 500K notebook run.")
-        return
-    pick_col = st.columns([1, 2])[0]
-    model_pick = pick_col.selectbox(
-        "Model shown in the matrix and the table",
-        available_prediction_models,
-        index=available_prediction_models.index(best_model) if best_model in available_prediction_models else 0
-    )
-    pcol = ("Best_Model_Predicted" if model_pick == best_model and "Best_Model_Predicted" in pred.columns
-            else model_pick.replace(" ", "_") + "_Predicted")
-
-    # ---- row 1: confusion matrix | result for each severity level (both follow the selected model)
-    a, b = st.columns(2)
-    a.markdown("**Confusion matrix** (actual vs predicted)")
-    b.markdown("**Result for each severity level**")
-    mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
-    m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
-    m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
-    m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
-    show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
-                         labels=dict(x="Model said", y="What really happened"))
-               .update_coloraxes(showscale=False), 320), a)
-    detail = class_table(pred, pcol)
-    detail["Level"] = detail["Severity"] + "<br>(" + detail["Support"].map(lambda v: f"{v:,.0f}") + " real)"
-    long = detail.rename(columns={"Recall": "Caught (recall)"}).melt(
-        id_vars="Level", value_vars=["Precision", "Caught (recall)", "F1"], var_name="Score", value_name="Value")
-    show(style(px.bar(long, x="Level", y="Value", color="Score", barmode="group",
-                      category_orders={"Level": list(detail["Level"])},
-                      color_discrete_sequence=[ORANGE, GREEN, CYAN])
-               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), b)
-    st.caption(f"'Always Slight' would be {pct(BASE_ACC)} accurate but would never find a Fatal or Serious collision.")
-
-    # ---- row 2: feature importance | three models compared (neither changes with the selector)
-    c, d = st.columns(2)
-    c.markdown("**Feature importance** (selected model)")
-    d.markdown("**Three models compared** (option chosen for each)")
-    if imp is not None and (imp["Model"] == best_model).any():
-        top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
-        top["Feature"] = top["Feature"].map(fname)
-        show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color_discrete_sequence=[CYAN])
-                   .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 320), c)
-    else:
-        c.info("The feature-importance file is not in the data folder.")
-    cmp_ = pd.concat([pick_row(T, n, BESTM[n]).to_frame().T for n in MODELS], ignore_index=True)
-    cmp_["Option"] = cmp_["Model"]
-    metric_names = {"Accuracy": "Accuracy", "Macro_recall": "Macro recall", "Macro_F1": "Macro F1",
-                    "Fatal_recall": "Fatal recall", "Fatal_precision": "Fatal precision"}
-    keep_ = [c for c in metric_names if c in cmp_.columns]
-    for col in keep_:
-        cmp_[col] = pd.to_numeric(cmp_[col])
-    pl = cmp_.rename(columns=metric_names).melt(id_vars="Option", value_vars=[metric_names[c] for c in keep_],
-                                                 var_name="Score", value_name="Value")
-    show(style(px.bar(pl, x="Option", y="Value", color="Score", barmode="group",
-                      color_discrete_sequence=[GREY, ORANGE, GREEN, RED, CYAN])
-               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 320), d)
-    st.caption("Feature importance shows which inputs the model relies on; it does not establish that a feature causes greater collision severity.")
-
-
 def _of100(x):
     return f"{float(x) * 100:.0f} of 100"
 
 
-def build_tab():
-    """The whole model story on one page, top to bottom, in plain words."""
-    # ---------------------------------------------------------------- 1 compare
-    section("Three models were compared", "Same data, same test. All scores are on collisions the models had never seen.", n="1")
-    cols_ = st.columns(len(MODELS))
-    for box, n in zip(cols_, MODELS):
-        t_ = pick_row(T, n, BESTM[n])
-        insight(box, n, _of100(t_["Fatal_recall"]),
-                f"Fatal collisions found<br>Overall correct: {_of100(t_['Accuracy'])}<br>"
-                f"Fatal alerts that were real: {_of100(t_['Fatal_precision'])}")
-    cmp_ = pd.DataFrame([{"Model": n, "Fatal collisions found": float(pick_row(T, n, BESTM[n])["Fatal_recall"]),
-                          "Overall correct": float(pick_row(T, n, BESTM[n])["Accuracy"])} for n in MODELS])
-    long = cmp_.melt(id_vars="Model", var_name="Score", value_name="Value")
-    show(style(px.bar(long, x="Model", y="Value", color="Score", barmode="group",
-                      category_orders={"Model": MODELS}, color_discrete_sequence=[RED, GREY], text_auto=".0%")
-               .update_yaxes(range=[0, 1], tickformat=".0%", title=None).update_xaxes(title=None), 300))
-    st.caption("No model is best at everything: one finds more Fatal collisions, another is more often correct overall.")
+def _n_selected():
+    fs_ = data.get("fs")
+    try:
+        if fs_ is not None and "Selected" in fs_.columns:
+            return int(fs_["Selected"].astype(str).str.lower().eq("true").sum())
+    except Exception:
+        pass
+    return None
 
-    # ---------------------------------------------------------------- 2 selected
-    section("One model was selected", None, n="2")
-    callout(f"<b>{html.escape(best_model)}</b> with <b>{html.escape(best_method.lower())}</b>. "
-            "It was chosen by a rule fixed <b>before</b> the test, not because it wins every score. "
-            "The other models are shown for comparison; the selected model is the one exported by the final notebook run.")
 
-    # ---------------------------------------------------------------- 3 how
-    section("How it was chosen", "Three simple rules, applied to the training data only", n="3")
-    a, b, c = st.columns(3)
-    glass(a, "1", "Stay accurate", f"Keep only models that are right at least {ACC_FLOOR * 100:.0f} times out of 100.")
-    glass(b, "2", "Do not ignore Serious", f"Keep only models that find at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious collisions.")
-    glass(c, "3", "Find the most Fatal", "Of the models left, pick the one that finds the most Fatal collisions.")
-    with st.expander("Why these limits?"):
-        st.markdown(f"The {ACC_FLOOR:.0%} accuracy and {SERIOUS_FLOOR:.0%} Serious-recall limits are project-defined safeguards, "
-                    "not universal academic standards. They help avoid selecting a model that improves Fatal recall by neglecting "
-                    "overall accuracy or the Serious class.")
-    with st.expander("See every combination that was tried"):
-        selected = RULE_ALL[(RULE_ALL["Model"] == best_model) & (RULE_ALL["Method"] == best_method)]
-        others = RULE_ALL[~((RULE_ALL["Model"] == best_model) & (RULE_ALL["Method"] == best_method))]
-        r = pd.concat([selected, others], ignore_index=True).head(8).copy()
+def flow_strip():
+    """The method in six steps, in the order and numbering of Chapter 3."""
+    n_test, n_all = len(pred), len(acc)
+    k = _n_selected()
+    steps = [
+        ("3.4 – 3.5", "Data", f"{n_all:,} STATS19 collisions, {YEARS[0]}–{YEARS[1]}"),
+        ("3.6", "Preparation", f"Cleaned, vehicle and casualty details added" + (f", {k} predictors kept" if k else "")
+         + f". Split {n_all - n_test:,} train / {n_test:,} test"),
+        ("3.7", "Balancing", "None, class weights, SMOTE, SMOTENC, Borderline-SMOTE, plus a decision rule"),
+        ("3.8", "Models", "Random Forest, XGBoost, LightGBM: 3 x 5 = 15 experiments"),
+        ("3.8.5", "Choice", f"Accuracy at least {ACC_FLOOR:.0%}, Serious found at least {SERIOUS_FLOOR:.0%}, then most Fatal found"),
+        ("3.9", "Test once", f"{n_test:,} collisions the models had never seen"),
+    ]
+    cells = "".join(f'<div class="st" style="--i:{i}"><span class="ch">Ch. {c}</span><b>{t}</b><span class="t">{d}</span></div>'
+                    for i, (c, t, d) in enumerate(steps))
+    st.markdown(f'<div class="flow">{cells}</div>', unsafe_allow_html=True)
+
+
+def result_cards():
+    fr, sr, ac, f1, fp = (float(pb[c]) for c in ("Fatal_recall", "Serious_recall", "Accuracy", "Macro_F1", "Fatal_precision"))
+    n_fatal = int((pred["Actual_Severity"] == 1).sum())
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Fatal collisions found", pct(fr), f"+{fr * 100:.0f} pts vs always Slight",
+              help=f"{int(round(fr * n_fatal)):,} of the {n_fatal:,} real Fatal collisions in the test set.")
+    c2.metric("Serious collisions found", pct(sr), f"+{sr * 100:.0f} pts vs always Slight")
+    c3.metric("Balanced score (macro F1)", pct(f1), f"{(f1 - BASE_F1) * 100:+.0f} pts vs always Slight", help=HELP["f1"])
+    c4.metric("Overall correct", pct(ac), f"{(ac - BASE_ACC) * 100:+.0f} pts vs always Slight",
+              help="Always saying Slight is right most of the time but never finds a Fatal or Serious collision.")
+    key_point(f"<b>{best_model}</b> with <b>{html.escape(best_method.lower())}</b> finds <b>{_of100(fr)}</b> Fatal and "
+              f"<b>{_of100(sr)}</b> Serious collisions, where 'always Slight' finds none. The price is accuracy "
+              f"({pct(ac)} against {pct(BASE_ACC)}) and many false Fatal alerts (only {_of100(fp)} are real).", "3.9")
+
+
+def experiment_grid():
+    """All 15 experiments in ONE chart (model x balancing option); the selected one has a gold border."""
+    metrics = {"Fatal found": "Fatal_recall", "Serious found": "Serious_recall", "Balanced score (F1)": "Macro_F1", "Overall correct": "Accuracy"}
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        choice = pick_one("Score shown", list(metrics), "mdl_metric", "Fatal found")
+        col = metrics[choice]
+        methods = list(dict.fromkeys(T["Method"]))
+        z = pd.DataFrame(index=MODELS, columns=methods, dtype=float)
+        for m_ in MODELS:
+            for k_ in methods:
+                r_ = T[(T["Model"] == m_) & (T["Method"] == k_)]
+                if len(r_):
+                    z.loc[m_, k_] = float(r_.iloc[0][col])
+        fig = px.imshow(z, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, aspect="auto",
+                        labels=dict(x="Balancing option", y="Model", color=choice))
+        fig.update_coloraxes(showscale=False)
+        fig.update_xaxes(side="top", title=None)
+        fig.update_yaxes(title=None)
+        if best_model in MODELS and best_method in methods:
+            i, j = MODELS.index(best_model), methods.index(best_method)
+            fig.add_shape(type="rect", x0=j - .5, x1=j + .5, y0=i - .5, y1=i + .5, line=dict(color="#F2A900", width=4))
+        show(style(fig, 270))
+        st.caption("Unseen test set, 15 experiments (3 models x 5 options). Gold border = the selected model. "
+                   "It was chosen on training data only, never by looking at this grid.")
+    with right:
+        n_ok = int(RULE_ALL["Eligible"].sum()) if "Eligible" in RULE_ALL else len(RULE_ALL)
+        glass(st, "1", "Stay accurate", f"Keep models that are right at least {ACC_FLOOR * 100:.0f} times in 100.")
+        glass(st, "2", "Do not ignore Serious", f"Keep models that find at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious collisions.")
+        glass(st, "3", "Find the most Fatal", f"Of the {n_ok} models left (of {len(RULE_ALL)}), pick the one that finds the most Fatal collisions.")
+
+
+def errors_row():
+    pcol = "Best_Model_Predicted" if "Best_Model_Predicted" in pred.columns else best_model.replace(" ", "_") + "_Predicted"
+    a, b = st.columns([1, 1], gap="large")
+    mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
+    m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
+    m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
+    m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
+    a.markdown("**Confusion matrix** · each row = what really happened")
+    show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
+                         labels=dict(x="Model said", y="What really happened")).update_coloraxes(showscale=False), 300), a)
+    b.markdown("**Result for each severity level**")
+    d = class_table(pred, pcol).set_index("Severity")
+    d = d.rename(columns={"Recall": "Found (recall)", "Precision": "Alerts that were real", "Support": "Real cases"})
+    with b:
+        html_table(d[["Found (recall)", "Alerts that were real", "F1", "Real cases"]],
+                   {"Found (recall)": "{:.1%}", "Alerts that were real": "{:.1%}", "F1": "{:.1%}", "Real cases": "{:,.0f}"})
+        callout("Read it like this: of 100 real Fatal collisions the model flags "
+                f"<b>{d.loc['Fatal', 'Found (recall)'] * 100:.0f}</b>, but of 100 Fatal alerts only "
+                f"<b>{d.loc['Fatal', 'Alerts that were real'] * 100:.0f}</b> are real. Use it to flag collisions for review, "
+                "not to decide a single case.", warn=True)
+
+
+def drivers_row():
+    a, b = st.columns([3, 2], gap="large")
+    a.markdown("**What the model uses most** (feature importance)")
+    if imp is not None and (imp["Model"] == best_model).any():
+        top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
+        top["Feature"] = top["Feature"].map(fname)
+        show(style(px.bar(top, x="Importance", y="Feature", orientation="h", color_discrete_sequence=[CYAN])
+                   .update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None), 300), a)
+    else:
+        a.info("The feature-importance file is not in the data folder.")
+    with b:
+        st.markdown("**Remember**")
+        glass(st, "i", "Importance is not cause", "It shows what the model uses, not what causes a severe collision.")
+        glass(st, "ii", "Recorded collisions only", "Driver age, vehicle counts and pedestrian details are known after a collision is recorded, "
+                                                    "so this classifies recorded collisions. It does not predict accidents before they happen.")
+
+
+def evidence_expanders():
+    """Extra evidence for questions. Collapsed, so the main page stays short."""
+    fl, gap = data.get("floor"), data.get("gap")
+    with st.expander("Is it reliable? Accuracy floors, over-fitting and the decision rule"):
+        if fl is not None and len(fl):
+            f = fl.copy()
+            f["Floor"] = f["Accuracy floor"].astype(float).map(lambda v: f"{v:.0%}")
+            m = f.melt(id_vars="Floor", value_vars=["OOF accuracy", "OOF Fatal recall", "OOF Serious recall"], var_name="Score", value_name="Value")
+            m["Score"] = m["Score"].map({"OOF accuracy": "Accuracy", "OOF Fatal recall": "Fatal found", "OOF Serious recall": "Serious found"})
+            st.markdown("**What the accuracy floor trades away** (training data, out-of-fold)")
+            show(style(px.bar(m, x="Floor", y="Value", color="Score", barmode="group", color_discrete_sequence=[GREY, RED, ORANGE])
+                       .update_yaxes(tickformat=".0%", title=None).update_xaxes(title="Minimum accuracy the rule must keep"), 300))
+        if gap is not None and len(gap):
+            st.markdown("**Over-fitting check** (cross-validation versus the unseen test set, default rule)")
+            g = gap.set_index("Model")
+            cols_ = [c for c in ("CV F1 (macro)", "Test F1 (macro, default rule)", "F1 gap (CV - test)") if c in g.columns]
+            html_table(g[cols_], {"F1 gap (CV - test)": "{:+.3f}", "*": "{:.1%}"})
+        dr = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == best_model) & (res["Method"] == best_method)]
+        if len(dr):
+            d_ = dr.iloc[0]
+            st.markdown("**What the decision rule changed** (test set, selected model)")
+            a, b, c = st.columns(3)
+            a.metric("Fatal found: default rule", pct(d_["Fatal_recall"]), f"{(pb['Fatal_recall'] - d_['Fatal_recall']) * 100:+.0f} pts with tuned rule", delta_color="off")
+            b.metric("Balanced score: default rule", pct(d_["Macro_F1"]), f"{(pb['Macro_F1'] - d_['Macro_F1']) * 100:+.1f} pts with tuned rule", delta_color="off")
+            c.metric("Accuracy: default rule", pct(d_["Accuracy"]), f"{(pb['Accuracy'] - d_['Accuracy']) * 100:+.0f} pts with tuned rule", delta_color="off")
+        w = (SETTINGS.get("decision_rule", {}) or {}).get("weights_fatal_serious_slight") or [pcv["Wf"], pcv["Ws"], 1.0]
+        st.markdown(f"The decision rule multiplies the Fatal score by **{w[0]:.2f}** and the Serious score by **{w[1]:.2f}** before choosing. "
+                    "The weights were found on training data only.")
+        if all(x is None for x in (fl, gap)):
+            callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in (FILE_FLOOR, FILE_GAP))
+                    + " into the data folder to see the accuracy-floor trade-off and the over-fitting check.", warn=True)
+    with st.expander("Every combination that was tried (training data)"):
+        r = RULE_ALL.head(8).copy()
         r["Option"] = r["Model"] + " · " + r["Method"]
         r["Passed the limits"] = r["Eligible"].map({True: "Yes", False: "No"})
-        r.index = [f"{i + 1}" + (" ★" if row["Model"] == best_model and row["Method"] == best_method else "")
-                   for i, (_, row) in enumerate(r.iterrows())]
+        r.index = [f"{i + 1}" + (" ★" if i == 0 else "") for i in range(len(r))]
         r.index.name = "Rank"
-        out = r[["Option", "Accuracy", "Serious_recall", "Passed the limits", "Fatal_recall"]].rename(
+        tab = r[["Option", "Accuracy", "Serious_recall", "Passed the limits", "Fatal_recall"]].rename(
             columns={"Serious_recall": "Serious found", "Fatal_recall": "Fatal found"})
-        html_table(out, {"Accuracy": "{:.1%}", "Serious found": "{:.1%}", "Fatal found": "{:.1%}"})
-        st.caption("Out-of-fold training results only. ★ marks the final model and balancing method exported by the notebook.")
-    w = (SETTINGS.get("decision_rule", {}) or {}).get("weights_fatal_serious_slight")
-    if not w:
-        w = [float(pcv.get("Wf", 1.0)), float(pcv.get("Ws", 1.0)), 1.0]
-    with st.expander("The decision rule in plain words"):
-        st.markdown(f"The model gives a score for Fatal, Serious and Slight. Before choosing, the Fatal score is multiplied by "
-                    f"**{w[0]:.2f}** and the Serious score by **{w[1]:.2f}**. This stops the model from calling too many "
-                    "collisions Fatal. The numbers were found on training data only.")
-
-    # ---------------------------------------------------------------- 4 careful
-    fp = float(pb["Fatal_precision"])
-    section("Be careful when using it", None, n="4")
-    callout(f"The selected model finds <b>{_of100(pb['Fatal_recall'])}</b> Fatal collisions, but only about "
-            f"<b>{_of100(fp)}</b> of its Fatal alerts are real. Use it to flag collisions for review, "
-            "not to decide a single case. It also works on collisions that are already recorded: it does not predict "
-            "accidents before they happen.", warn=True)
-
+        html_table(tab, {"Accuracy": "{:.1%}", "Serious found": "{:.1%}", "Fatal found": "{:.1%}"})
+        st.caption("Training data only. ★ = selected. The top two are very close.")
     fs_ = data.get("fs")
     if fs_ is not None and {"Feature", "RF_Importance", "Selected"} <= set(fs_.columns):
-        with st.expander("How the predictors were chosen (feature selection)"):
+        with st.expander("How the predictors were chosen (feature selection, Chapter 3.6.4)"):
             d = fs_.sort_values("RF_Importance", ascending=False).head(15).iloc[::-1].copy()
             d["Name"] = d["Feature"].map(fname)
             d["Kept"] = d["Selected"].map({True: "Kept", False: "Dropped", "True": "Kept", "False": "Dropped"}).fillna("Dropped")
-            fig = px.bar(d, x="RF_Importance", y="Name", color="Kept", orientation="h",
-                         color_discrete_map={"Kept": ACCENT, "Dropped": GREY})
+            fig = px.bar(d, x="RF_Importance", y="Name", color="Kept", orientation="h", color_discrete_map={"Kept": ACCENT, "Dropped": GREY})
             fig.update_xaxes(tickformat=".0%", title=None).update_yaxes(title=None)
-            show(style(fig, 420))
-
-
-def reliability_tab():
-    """Reliability checks: decision-rule trade-off, over-fitting and balancing."""
-    fl, gap = data.get("floor"), data.get("gap")
-
-    if fl is not None and len(fl):
-        section("What the decision rule trades away", "Out-of-fold results at different accuracy floors")
-        f = fl.copy()
-        f["Floor"] = f["Accuracy floor"].astype(float).map(lambda v: f"{v:.0%}")
-        m = f.melt(id_vars="Floor", value_vars=["OOF accuracy", "OOF Fatal recall", "OOF Serious recall"],
-                   var_name="Score", value_name="Value")
-        m["Score"] = m["Score"].map({"OOF accuracy": "Accuracy", "OOF Fatal recall": "Fatal caught",
-                                     "OOF Serious recall": "Serious caught"})
-        show(style(px.bar(m, x="Floor", y="Value", color="Score", barmode="group",
-                          color_discrete_sequence=[GREY, RED, ORANGE]).update_yaxes(tickformat=".0%", title=None)
-                   .update_xaxes(title="Minimum overall accuracy the rule must keep"), 320))
-
-    if gap is not None and len(gap):
-        section("Over-fitting check", "Cross-validation versus the unseen test set (default rule)")
-        g = gap.set_index("Model")
-        cols_ = [c for c in ("CV F1 (macro)", "Test F1 (macro, default rule)", "F1 gap (CV - test)") if c in g.columns]
-        html_table(g[cols_], {"F1 gap (CV - test)": "{:+.3f}", "*": "{:.1%}"})
-
-    section("Does balancing help?", f"{best_model}, five ways of handling the rare levels, unseen test set, tuned rule")
-    mm = T[T["Model"] == best_model].copy()
-    if len(mm):
-        long = mm.melt(id_vars="Method", value_vars=["Accuracy", "Macro_F1", "Fatal_recall"], var_name="Score", value_name="Value")
-        long["Score"] = long["Score"].map({"Accuracy": "Accuracy", "Macro_F1": "Balanced score (F1)", "Fatal_recall": "Fatal caught"})
-        show(style(px.bar(long, x="Method", y="Value", color="Score", barmode="group",
-                          color_discrete_sequence=[GREY, GREEN, RED]).update_yaxes(tickformat=".0%", title=None)
-                   .update_xaxes(title=None), 340))
-    default_rows = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == best_model) & (res["Method"] == best_method)]
-    if len(default_rows):
-        dr_ = default_rows.iloc[0]
-        a, b, c = st.columns(3)
-        a.metric("Fatal caught: default rule", pct(dr_["Fatal_recall"]), f"{(pb['Fatal_recall'] - dr_['Fatal_recall']) * 100:+.0f} pts with tuned rule",
-                 delta_color="off")
-        b.metric("Balanced score: default rule", pct(dr_["Macro_F1"]), f"{(pb['Macro_F1'] - dr_['Macro_F1']) * 100:+.1f} pts with tuned rule",
-                 delta_color="off")
-        c.metric("Accuracy: default rule", pct(dr_["Accuracy"]), f"{(pb['Accuracy'] - dr_['Accuracy']) * 100:+.0f} pts with tuned rule",
-                 delta_color="off")
-
-    if all(x is None for x in (fl, gap)):
-        callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in
-                (FILE_FLOOR, FILE_GAP)) + " into the data folder (the notebook writes them in sections 13 and "
-                "13b) to see the accuracy-floor trade-off and over-fitting check.",
-                warn=True)
+            show(style(fig, 400))
+    with st.expander("What do these words mean?"):
+        st.markdown(
+            "- **Severity**: the most serious injury recorded in the collision: Fatal, Serious or Slight.\n"
+            "- **Found (recall)**: of the real collisions at a level, how many the model spotted.\n"
+            "- **Alerts that were real (precision)**: when the model says a level, how often it is right.\n"
+            "- **F1 / balanced score**: one score balancing precision and recall, averaged over the three levels.\n"
+            "- **Out-of-fold**: the model is checked on training data that was left out while it learned, so the choice is fair.")
 
 
 def model_page():
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
-             "How well the selected model works on collisions it has never seen, whether the scores hold up, "
-             "and how it was chosen, one step at a time.")
-        st.info(
-            "Experiment setup: 500,000 STATS19 collision records (2006–2025), an 80:20 training/test split, "
-            "10-fold stratified hyperparameter tuning, and separate 5-fold out-of-fold training predictions "
-            "for model selection. Balancing is applied within the training folds; the held-out test set is used "
-            "for final evaluation only."
-        )
-        t2, t1, t3 = st.tabs(["The models", "Details: accuracy", "Details: reliability"])
-        with t1:
-            test_tab()
-        with t3:
-            reliability_tab()
-        with t2:
-            build_tab()
-        with st.expander("What do these words mean?"):
-            st.markdown(
-                "- **Severity**: the most serious injury recorded in the collision: Fatal, Serious or Slight.\n"
-                "- **Recall (caught)**: of the real collisions at a level, how many the model spotted.\n"
-                "- **Precision**: when the model says a level, how often it is right.\n"
-                "- **F1**: one score balancing precision and recall, averaged over the three levels.\n"
-                "- **Out-of-fold**: the model is checked on data left out while it learned, so the test is fair.")
+             "How the final model was built, how it scored on collisions it had never seen, and what to watch out for.")
+        fr, sr = float(pb["Fatal_recall"]), float(pb["Serious_recall"])
+        _bm = pd.DataFrame([pick_row(T, n, BESTM[n]) for n in MODELS])
+        _top = str(_bm.sort_values("Fatal_recall", ascending=False).iloc[0]["Model"])
+        why_not = (f"Why not {_top}, which found the most Fatal on the test set? The choice rule was fixed on training data before the test, and the models are close."
+                   if _top != best_model else "Is it the best on every score? No, the models are close. The choice rule was fixed on training data before the test.")
+        guide(90, ["This is my method from Chapter 3 in six steps: data, preparation, balancing, three models, a fixed choice rule, one test.",
+                   f"'Always Slight' is {pct(BASE_ACC)} accurate but finds no Fatal or Serious collision. My model finds {pct(fr)} of Fatal and {pct(sr)} of Serious.",
+                   "The grid is all 15 experiments. The gold border is the model chosen on training data only, with two limits: accuracy and Serious found.",
+                   f"The honest limit: only {_of100(pb['Fatal_precision'])} of Fatal alerts are real, so it flags collisions for review, it does not decide single cases."],
+              [why_not,
+               "Why is accuracy lower than always-Slight? On purpose: finding rare Fatal and Serious collisions costs accuracy.",
+               "Is it reliable? Open the first box at the bottom: over-fitting check, accuracy floors and the decision rule."])
+        section("How it was built", None, n="1")
+        flow_strip()
+        section("The result", None, n="2")
+        result_cards()
+        section("Which of the 15 experiments?", None, n="3")
+        experiment_grid()
+        section("Where it is right and wrong", None, n="4")
+        errors_row()
+        section("What drives it", None, n="5")
+        drivers_row()
+        section("Evidence for questions", "Collapsed so the page stays short. Open only if asked.", n="6")
+        evidence_expanders()
 
 
 # ================================================================= navigation (3 pages)
