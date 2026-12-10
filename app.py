@@ -1600,20 +1600,24 @@ def overview():
 
         # ---- 2. map | trend (side by side)
         section("Where and when", None, n="2")
-        key_point("The map shows where collisions were recorded; the trend shows the busy periods. "
+        key_point("The map shows where every recorded collision is (colour = severity); the trend shows the busy periods. "
                   "They are the visual modules listed in Chapter 3.10.", "3.10")
-        left, right = st.columns([3, 2], gap="large")
+        left, right = st.columns(2, gap="large")
         with left:
-            m1, m2 = st.columns(2)
-            level = m1.radio("Severity shown", ["All"] + SEV_ORDER, horizontal=True)
-            mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
-            uk_map(f if level == "All" else f[f["Severity Label"] == level], mode, height=390)
+            with st.container(border=True):
+                st.markdown("**Where collisions were recorded** · colour = severity")
+                mode = st.radio("Map style", ["Points", "Heat map"], horizontal=True)
+                uk_map(f, mode, height=360)
+                if mode == "Heat map":
+                    st.caption("Brighter areas = more collisions.")
         with right:
-            by, measure = trend_controls(st, "ov_trend")
-            if by:
-                show(trend_chart(f, by, measure, height=360))
-                if by == "Year" and measure == "Severity share" and not filtered:
-                    st.caption("The Serious share rises while the Fatal share stays flat. This probably reflects changes in how injuries are recorded.")
+            with st.container(border=True):
+                st.markdown("**When collisions happen**")
+                by, measure = trend_controls(st, "ov_trend")
+                if by:
+                    show(trend_chart(f, by, measure, height=360))
+                    st.caption("The Serious share rises while the Fatal share stays flat; this probably reflects changes in how injuries are recorded."
+                               if (by == "Year" and measure == "Severity share" and not filtered) else "Use the two switches above to change the period and the measure.")
 
         keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
                             "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
@@ -1864,22 +1868,21 @@ def experiment_grid():
         choice = pick_one("Score shown", list(metrics), "mdl_metric", "Fatal found")
         col = metrics[choice]
         methods = list(dict.fromkeys(T["Method"]))
-        z = pd.DataFrame(index=MODELS, columns=methods, dtype=float)
-        for m_ in MODELS:
-            for k_ in methods:
-                r_ = T[(T["Model"] == m_) & (T["Method"] == k_)]
-                if len(r_):
-                    z.loc[m_, k_] = float(r_.iloc[0][col])
-        fig = px.imshow(z, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, aspect="auto",
-                        labels=dict(x="Balancing option", y="Model", color=choice))
-        fig.update_coloraxes(showscale=False)
-        fig.update_xaxes(side="top", title=None)
-        fig.update_yaxes(title=None)
-        if best_model in MODELS and best_method in methods:
-            i, j = MODELS.index(best_model), methods.index(best_method)
-            fig.add_shape(type="rect", x0=j - .5, x1=j + .5, y0=i - .5, y1=i + .5, line=dict(color="#F2A900", width=4))
-        show(style(fig, 270))
-        st.caption("Unseen test set, 15 experiments (3 models x 5 options). Gold border = the selected model. "
+        d = T[T["Model"].isin(MODELS)][["Model", "Method", col]].copy()
+        d[col] = pd.to_numeric(d[col])
+        fig = px.bar(d, x="Method", y=col, color="Model", barmode="group",
+                     category_orders={"Model": MODELS, "Method": methods},
+                     color_discrete_sequence=[CYAN, ORANGE, GREEN])
+        for tr in fig.data:      # the selected model: dark outline and a star in its label
+            chosen_ = [(tr.name == best_model and x_ == best_method) for x_ in tr.x]
+            tr.marker.line.width = [3 if c_ else 0 for c_ in chosen_]
+            tr.marker.line.color = "#111111"
+            tr.text = [("★ " if c_ else "") + f"{float(y_):.0%}" for c_, y_ in zip(chosen_, tr.y)]
+            tr.textposition = "outside"
+        fig.update_yaxes(range=[0, 1.12], tickformat=".0%", title=None)
+        fig.update_xaxes(title=None)
+        show(style(fig, 330))
+        st.caption("Unseen test set, 15 experiments (3 models x 5 options). ★ and a dark outline = the selected model. "
                    "It was chosen on training data only, never by looking at this grid.")
     with right:
         n_ok = int(RULE_ALL["Eligible"].sum()) if "Eligible" in RULE_ALL else len(RULE_ALL)
@@ -1892,12 +1895,20 @@ def errors_row():
     pcol = "Best_Model_Predicted" if "Best_Model_Predicted" in pred.columns else best_model.replace(" ", "_") + "_Predicted"
     a, b = st.columns([1, 1], gap="large")
     mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
-    m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0)
+    m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0).fillna(0)
     m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
     m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
-    a.markdown("**Confusion matrix** · each row = what really happened")
-    show(style(px.imshow(m_pct, text_auto=".0%", color_continuous_scale=ACCENT_SCALE, zmin=0, zmax=1,
-                         labels=dict(x="Model said", y="What really happened")).update_coloraxes(showscale=False), 300), a)
+    a.markdown("**Of 100 real collisions, what did the model say?**")
+    long_ = m_pct.reset_index(names="Real").melt(id_vars="Real", var_name="Model said", value_name="Share")
+    fig_ = px.bar(long_, y="Real", x="Share", color="Model said", orientation="h", barmode="stack", text="Share",
+                  category_orders={"Real": ["Slight", "Serious", "Fatal"], "Model said": ["Fatal", "Serious", "Slight"]},
+                  color_discrete_map=SEV_COLOR)
+    fig_.update_traces(texttemplate="%{x:.0%}", textposition="inside", insidetextanchor="middle")
+    fig_.update_xaxes(range=[0, 1], tickformat=".0%", title=None)
+    fig_.update_yaxes(title="Real severity")
+    show(style(fig_, 300), a)
+    a.caption(f"Read one bar: of the real Fatal collisions the model said Fatal for {m_pct.loc['Fatal', 'Fatal']:.0%}, "
+              f"Serious for {m_pct.loc['Fatal', 'Serious']:.0%} and Slight for {m_pct.loc['Fatal', 'Slight']:.0%}.")
     b.markdown("**Result for each severity level**")
     d = class_table(pred, pcol).set_index("Severity")
     d = d.rename(columns={"Recall": "Found (recall)", "Precision": "Alerts that were real", "Support": "Real cases"})
