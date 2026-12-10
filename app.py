@@ -1860,35 +1860,100 @@ def result_cards():
               f"({pct(ac)} against {pct(BASE_ACC)}) and many false Fatal alerts (only {_of100(fp)} are real).", "3.9")
 
 
-def experiment_grid():
-    """All 15 experiments in ONE chart (model x balancing option); the selected one has a gold border."""
+def _test_grid():
+    """The same 15 experiments on the unseen test set (Chapter 4 table). Kept, but only opened on request."""
     metrics = {"Fatal found": "Fatal_recall", "Serious found": "Serious_recall", "Balanced score (F1)": "Macro_F1", "Overall correct": "Accuracy"}
+    choice = pick_one("Score shown", list(metrics), "mdl_metric", "Fatal found")
+    col = metrics[choice]
+    methods = list(dict.fromkeys(T["Method"]))
+    d = T[T["Model"].isin(MODELS)][["Model", "Method", col]].copy()
+    d[col] = pd.to_numeric(d[col])
+    fig = px.bar(d, x="Method", y=col, color="Model", barmode="group",
+                 category_orders={"Model": MODELS, "Method": methods},
+                 color_discrete_sequence=[CYAN, ORANGE, GREEN])
+    for tr in fig.data:      # the selected model: dark outline and a star in its label
+        chosen_ = [(tr.name == best_model and x_ == best_method) for x_ in tr.x]
+        tr.marker.line.width = [3 if c_ else 0 for c_ in chosen_]
+        tr.marker.line.color = "#111111"
+        tr.text = [("★ " if c_ else "") + f"{float(y_):.0%}" for c_, y_ in zip(chosen_, tr.y)]
+        tr.textposition = "outside"
+    fig.update_yaxes(range=[0, 1.12], tickformat=".0%", title=None)
+    fig.update_xaxes(title=None)
+    show(style(fig, 330))
+    # the question an examiner is most likely to ask: "another bar is taller, why not that one?"
+    best_t = pick_row(T, best_model, best_method)
+    top_t = T[T["Model"].isin(MODELS)].copy()
+    top_t["Fatal_recall"] = pd.to_numeric(top_t["Fatal_recall"], errors="coerce")
+    top_t = top_t.sort_values("Fatal_recall", ascending=False).iloc[0]
+    if float(top_t["Fatal_recall"]) > float(best_t["Fatal_recall"]) + 0.005:
+        callout(f"<b>Why is another bar taller?</b> {html.escape(str(top_t['Model']))} with {html.escape(str(top_t['Method']).lower())} found "
+                f"{pct(top_t['Fatal_recall'])} of Fatal on this test, above the chosen {pct(best_t['Fatal_recall'])}. "
+                "The choice was fixed on training data first. Picking the best bar after seeing the test would make the test unfair.")
+    st.caption("Unseen test set. ★ and a dark outline = the selected model.")
+
+
+def experiment_grid():
+    """The choice in one picture: all 15 experiments ranked on TRAINING data (the data the rule used).
+    Grey = dropped by a limit (with the reason), blue = passed both limits, gold = chosen (most Fatal found among those that passed)."""
+    R = RULE_ALL.copy()
+    N, n_ok = len(R), int(R["Eligible"].sum())
+    n_acc = int((R["Accuracy"] >= ACC_FLOOR - 1e-9).sum())
+    R["Label"] = R["Model"].astype(str) + " · " + R["Method"].astype(str)
+    is_c = ((R["Model"] == best_model) & (R["Method"] == best_method)).tolist()
+
+    def _txt(r, c_):
+        v = f"{r['Fatal_recall']:.0%}"
+        if c_:
+            return f"★ {v}  chosen"
+        if r["Eligible"]:
+            return v
+        why = []
+        if r["Accuracy"] < ACC_FLOOR - 1e-9:
+            why.append(f"accuracy {r['Accuracy']:.0%} (needs {ACC_FLOOR:.0%})")
+        if r["Serious_recall"] < SERIOUS_FLOOR - 1e-9:
+            why.append(f"Serious found {r['Serious_recall']:.0%} (needs {SERIOUS_FLOOR:.0%})")
+        return f"{v}   ✕ " + " · ".join(why)
+
+    rows = [r for _, r in R.iterrows()]
+    colors = [ACCENT if c_ else (CYAN if r["Eligible"] else "rgba(138,148,166,.40)") for r, c_ in zip(rows, is_c)]
+    fig = go.Figure(go.Bar(
+        x=R["Fatal_recall"], y=R["Label"], orientation="h", text=[_txt(r, c_) for r, c_ in zip(rows, is_c)],
+        textposition="outside", cliponaxis=False,
+        marker=dict(color=colors, line=dict(color="#111111", width=[3 if c_ else 0 for c_ in is_c])),
+        customdata=np.stack([R["Accuracy"], R["Serious_recall"]], axis=1),
+        hovertemplate="<b>%{y}</b><br>Fatal found %{x:.1%}<br>Accuracy %{customdata[0]:.1%}<br>Serious found %{customdata[1]:.1%}<extra></extra>"))
+    fig.update_yaxes(autorange="reversed", title=None, categoryorder="array", categoryarray=list(R["Label"]))
+    fig.update_xaxes(range=[0, 1.0], showticklabels=False, showgrid=False,
+                     title="Fatal collisions found on training data (longer = better)")
+    if 0 < n_ok < N:
+        fig.add_hline(y=n_ok - 0.5, line_dash="dot", line_color=GREY)
+        fig.add_annotation(xref="paper", yref="y", x=1.01, y=n_ok - 0.5, xanchor="left", yshift=12, showarrow=False,
+                           text="▲ passed", font=dict(size=12, color=CYAN))
+        fig.add_annotation(xref="paper", yref="y", x=1.01, y=n_ok - 0.5, xanchor="left", yshift=-12, showarrow=False,
+                           text="▼ dropped", font=dict(size=12, color=GREY))
+    style(fig, 40 + 27 * N)
+    fig.update_layout(showlegend=False, margin=dict(l=14, r=78, t=10, b=46))
+
+    pc = pick_row(CT, best_model, best_method)
+    runner = R[(R["Eligible"]) & ~pd.Series(is_c, index=R.index)]
+    close = ""
+    if len(runner) and abs(float(pc["Fatal_recall"]) - float(runner.iloc[0]["Fatal_recall"])) < 0.02:
+        gap = abs(float(pc["Fatal_recall"]) - float(runner.iloc[0]["Fatal_recall"])) * 100
+        close = f" The runner-up, {html.escape(str(runner.iloc[0]['Label']))}, is only {gap:.1f} pts behind."
+    key_point(f"<b>{n_ok} of {N}</b> experiments passed both limits. <b>{html.escape(best_model)} · {html.escape(best_method.lower())}</b> "
+              f"found the most Fatal among them, so it was chosen before the test.{close}", "3.8.5")
+
     left, right = st.columns([3, 2], gap="large")
     with left:
-        choice = pick_one("Score shown", list(metrics), "mdl_metric", "Fatal found")
-        col = metrics[choice]
-        methods = list(dict.fromkeys(T["Method"]))
-        d = T[T["Model"].isin(MODELS)][["Model", "Method", col]].copy()
-        d[col] = pd.to_numeric(d[col])
-        fig = px.bar(d, x="Method", y=col, color="Model", barmode="group",
-                     category_orders={"Model": MODELS, "Method": methods},
-                     color_discrete_sequence=[CYAN, ORANGE, GREEN])
-        for tr in fig.data:      # the selected model: dark outline and a star in its label
-            chosen_ = [(tr.name == best_model and x_ == best_method) for x_ in tr.x]
-            tr.marker.line.width = [3 if c_ else 0 for c_ in chosen_]
-            tr.marker.line.color = "#111111"
-            tr.text = [("★ " if c_ else "") + f"{float(y_):.0%}" for c_, y_ in zip(chosen_, tr.y)]
-            tr.textposition = "outside"
-        fig.update_yaxes(range=[0, 1.12], tickformat=".0%", title=None)
-        fig.update_xaxes(title=None)
-        show(style(fig, 330))
-        st.caption("Unseen test set, 15 experiments (3 models x 5 options). ★ and a dark outline = the selected model. "
-                   "It was chosen on training data only, never by looking at this grid.")
+        show(fig)
+        st.caption(f"Training data only (out-of-fold). On the unseen test the chosen model found {pct(pb['Fatal_recall'])} of Fatal "
+                   f"and {pct(pb['Serious_recall'])} of Serious, and was {pct(pb['Accuracy'])} accurate.")
     with right:
-        n_ok = int(RULE_ALL["Eligible"].sum()) if "Eligible" in RULE_ALL else len(RULE_ALL)
-        glass(st, "1", "Stay accurate", f"Keep models that are right at least {ACC_FLOOR * 100:.0f} times in 100.")
-        glass(st, "2", "Do not ignore Serious", f"Keep models that find at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious collisions.")
-        glass(st, "3", "Find the most Fatal", f"Of the {n_ok} models left (of {len(RULE_ALL)}), pick the one that finds the most Fatal collisions.")
+        glass(st, "1", "Stay accurate", f"Right at least {ACC_FLOOR * 100:.0f} times in 100. <b>{n_acc} of {N}</b> pass.")
+        glass(st, "2", "Do not ignore Serious", f"Finds at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious. <b>{n_ok} of {N}</b> are left.")
+        glass(st, "3", "Pick the most Fatal", f"Of the {n_ok} left, take the one that finds the most Fatal: <b>{pct(pc['Fatal_recall'])}</b> on training data.")
+    with st.expander("See the same 15 on the unseen test set"):
+        _test_grid()
 
 
 def errors_row():
@@ -2008,7 +2073,7 @@ def model_page():
                    if _top != best_model else "Is it the best on every score? No, the models are close. The choice rule was fixed on training data before the test.")
         guide(90, ["This is my method from Chapter 3 in six steps: data, preparation, balancing, three models, a fixed choice rule, one test.",
                    f"'Always Slight' is {pct(BASE_ACC)} accurate but finds no Fatal or Serious collision. My model finds {pct(fr)} of Fatal and {pct(sr)} of Serious.",
-                   "The grid is all 15 experiments. The gold border is the model chosen on training data only, with two limits: accuracy and Serious found.",
+                   "The chart ranks all 15 experiments on training data. Grey ones broke a limit (accuracy or Serious found). Gold = the most Fatal found among those that passed.",
                    f"The honest limit: only {_of100(pb['Fatal_precision'])} of Fatal alerts are real, so it flags collisions for review, it does not decide single cases."],
               [why_not,
                "Why is accuracy lower than always-Slight? On purpose: finding rare Fatal and Serious collisions costs accuracy.",
