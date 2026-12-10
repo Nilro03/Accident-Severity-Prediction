@@ -1358,15 +1358,15 @@ BAR_DIMS = {"Road type": "road_type_label", "Light conditions": "light_condition
 def severity_pie(df, height=320):
     """Pie chart: proportion of each severity class. The legend says what each level means."""
     cnt = df["Severity Label"].value_counts().reindex(SEV_ORDER).fillna(0)
-    names = [f"{k} ({SEV_PLAIN[SEV_CODE[k]]}) {v / max(cnt.sum(), 1):.1%}" for k, v in cnt.items()]
+    names = [f"{k} {v / max(cnt.sum(), 1):.1%}" for k, v in cnt.items()]
     fig = px.pie(names=names, values=cnt.values, hole=0.55, color=names,
                  color_discrete_map={n: SEV_COLOR[k] for n, k in zip(names, cnt.index)})
     fig.update_traces(textinfo="none", sort=False, direction="clockwise",
                       hovertemplate="%{label}<br>%{value:,.0f} collisions<extra></extra>")
     fig.add_annotation(text=f"<b>{int(cnt.sum()):,}</b><br>collisions", showarrow=False, font=dict(size=14))
     fig = style(fig, height)
-    fig.update_layout(legend=dict(orientation="v", x=1.0, y=0.5, xanchor="left", title=None),
-                      margin=dict(l=10, r=10, t=10, b=10))
+    fig.update_layout(legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top", title=None),
+                      margin=dict(l=14, r=14, t=34, b=50))
     return fig
 
 
@@ -1415,8 +1415,8 @@ def severity_by_category(df, label, min_n=100, height=None, avg=None):
                            yanchor="bottom", xshift=4, font=dict(size=11))
     fig.update_xaxes(tickformat=".0%", title=None, range=[0, top * 1.18])
     fig = style(fig, height or max(300, 110 + 34 * len(tab)))
-    fig.update_layout(legend=dict(orientation="h", x=1, xanchor="right", y=1.02, yanchor="bottom", title=None),
-                      margin=dict(l=14, r=14, t=40, b=14))
+    fig.update_layout(legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top", title=None),
+                      margin=dict(l=14, r=14, t=34, b=50))
     return fig, tab
 
 
@@ -1535,6 +1535,19 @@ def dashboard_filters():
     return f
 
 
+def _panel(parent, height=None):
+    """Bordered box (same look for every chart). A fixed height makes the two boxes of a row end at the same line."""
+    try:
+        return parent.container(border=True, height=height) if height else parent.container(border=True)
+    except TypeError:                                   # older Streamlit: no height argument
+        return parent.container(border=True)
+
+
+def panel_pair(widths, height=None):
+    a, b = st.columns(widths, gap="large")
+    return _panel(a, height), _panel(b, height)
+
+
 def key_point(text, ch=None):
     """One plain sentence under a heading (the thing to say), with the Chapter 3 section it belongs to."""
     tag = f'<span class="ch">Ch. {html.escape(ch)}</span>' if ch else ""
@@ -1586,17 +1599,22 @@ def overview():
         key_point(f"Only <b>{fs_:.1%}</b> of these collisions are Fatal and <b>{ss_:.0%}</b> Serious, so Slight dominates. "
                   "This is the class imbalance the project has to handle.", "3.5 · 3.7")
         dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
-        pie_box, bar_box = st.columns([2, 3])
-        pie_box.markdown("**How severe are the collisions?**")
-        show(severity_pie(f, 330), pie_box)
         if dims:
-            dim = bar_box.radio("Compare by", dims, horizontal=True, key="ov_dim", label_visibility="collapsed")
-            bar_box.markdown(f"**Which {dim.lower()} is the riskiest?**")
-            fig_bar, tab_bar = severity_by_category(f, dim, height=300, avg=scen)
-            if fig_bar is not None:
-                show(fig_bar, bar_box)
-            else:
-                bar_box.info("Too few collisions in each group to compare. Widen the filters.")
+            dim = st.radio("Compare the right-hand chart by", dims, horizontal=True, key="ov_dim")
+        pie_box, bar_box = panel_pair([1, 1], 450)
+        with pie_box:
+            st.markdown("**How severe are the collisions?**")
+            show(severity_pie(f, 330))
+            st.caption("Fatal = someone died · Serious = serious injury · Slight = slight injury")
+        with bar_box:
+            if dims:
+                st.markdown(f"**Which {dim.lower()} is the riskiest?**")
+                fig_bar, tab_bar = severity_by_category(f, dim, height=330, avg=scen)
+                if fig_bar is not None:
+                    show(fig_bar)
+                    st.caption("Share of collisions that were Serious or Fatal. The dashed line is the average.")
+                else:
+                    st.info("Too few collisions in each group to compare. Widen the filters.")
 
         # ---- 2. map | trend (side by side)
         section("Where and when", None, n="2")
@@ -1827,24 +1845,6 @@ def _n_selected():
     return None
 
 
-def flow_strip():
-    """The method in six steps, in the order and numbering of Chapter 3."""
-    n_test, n_all = len(pred), len(acc)
-    k = _n_selected()
-    steps = [
-        ("3.4 – 3.5", "Data", f"{n_all:,} STATS19 collisions, {YEARS[0]}–{YEARS[1]}"),
-        ("3.6", "Preparation", f"Cleaned, vehicle and casualty details added" + (f", {k} predictors kept" if k else "")
-         + f". Split {n_all - n_test:,} train / {n_test:,} test"),
-        ("3.7", "Balancing", "None, class weights, SMOTE, SMOTENC, Borderline-SMOTE, plus a decision rule"),
-        ("3.8", "Models", "Random Forest, XGBoost, LightGBM: 3 x 5 = 15 experiments"),
-        ("3.8.5", "Choice", f"Accuracy at least {ACC_FLOOR:.0%}, Serious found at least {SERIOUS_FLOOR:.0%}, then most Fatal found"),
-        ("3.9", "Test once", f"{n_test:,} collisions the models had never seen"),
-    ]
-    cells = "".join(f'<div class="st" style="--i:{i}"><span class="ch">Ch. {c}</span><b>{t}</b><span class="t">{d}</span></div>'
-                    for i, (c, t, d) in enumerate(steps))
-    st.markdown(f'<div class="flow">{cells}</div>', unsafe_allow_html=True)
-
-
 def result_cards():
     fr, sr, ac, f1, fp = (float(pb[c]) for c in ("Fatal_recall", "Serious_recall", "Accuracy", "Macro_F1", "Fatal_precision"))
     n_fatal = int((pred["Actual_Severity"] == 1).sum())
@@ -1943,12 +1943,14 @@ def experiment_grid():
     key_point(f"<b>{n_ok} of {N}</b> experiments passed both limits. <b>{html.escape(best_model)} · {html.escape(best_method.lower())}</b> "
               f"found the most Fatal among them, so it was chosen before the test.{close}", "3.8.5")
 
-    left, right = st.columns([3, 2], gap="large")
+    left, right = panel_pair([3, 2], 590)
     with left:
+        st.markdown("**All 15 experiments, ranked on training data**")
         show(fig)
         st.caption(f"Training data only (out-of-fold). On the unseen test the chosen model found {pct(pb['Fatal_recall'])} of Fatal "
                    f"and {pct(pb['Serious_recall'])} of Serious, and was {pct(pb['Accuracy'])} accurate.")
     with right:
+        st.markdown("**How the choice was made**")
         glass(st, "1", "Stay accurate", f"Right at least {ACC_FLOOR * 100:.0f} times in 100. <b>{n_acc} of {N}</b> pass.")
         glass(st, "2", "Do not ignore Serious", f"Finds at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious. <b>{n_ok} of {N}</b> are left.")
         glass(st, "3", "Pick the most Fatal", f"Of the {n_ok} left, take the one that finds the most Fatal: <b>{pct(pc['Fatal_recall'])}</b> on training data.")
@@ -1958,12 +1960,13 @@ def experiment_grid():
 
 def errors_row():
     pcol = "Best_Model_Predicted" if "Best_Model_Predicted" in pred.columns else best_model.replace(" ", "_") + "_Predicted"
-    a, b = st.columns([1, 1], gap="large")
+    a, b = panel_pair([1, 1], 450)
     mat = pd.crosstab(pred["Actual_Severity"], pred[pcol]).reindex(index=[1, 2, 3], columns=[1, 2, 3], fill_value=0)
     m_pct = mat.div(mat.sum(axis=1).replace(0, np.nan), axis=0).fillna(0)
     m_pct.index = [SEV_LABEL[i] for i in m_pct.index]
     m_pct.columns = [SEV_LABEL[i] for i in m_pct.columns]
     a.markdown("**Of 100 real collisions, what did the model say?**")
+    a.caption("Each bar is one real severity level")
     long_ = m_pct.reset_index(names="Real").melt(id_vars="Real", var_name="Model said", value_name="Share")
     fig_ = px.bar(long_, y="Real", x="Share", color="Model said", orientation="h", barmode="stack", text="Share",
                   category_orders={"Real": ["Slight", "Serious", "Fatal"], "Model said": ["Fatal", "Serious", "Slight"]},
@@ -1975,6 +1978,7 @@ def errors_row():
     a.caption(f"Read one bar: of the real Fatal collisions the model said Fatal for {m_pct.loc['Fatal', 'Fatal']:.0%}, "
               f"Serious for {m_pct.loc['Fatal', 'Serious']:.0%} and Slight for {m_pct.loc['Fatal', 'Slight']:.0%}.")
     b.markdown("**Result for each severity level**")
+    b.caption("Found = real cases the model spotted · Real alerts = how often its alert was right")
     d = class_table(pred, pcol).set_index("Severity")
     d = d.rename(columns={"Recall": "Found (recall)", "Precision": "Alerts that were real", "Support": "Real cases"})
     with b:
@@ -1987,8 +1991,9 @@ def errors_row():
 
 
 def drivers_row():
-    a, b = st.columns([3, 2], gap="large")
+    a, b = panel_pair([3, 2], 430)
     a.markdown("**What the model uses most** (feature importance)")
+    a.caption("Longer bar = the model relies on it more")
     if imp is not None and (imp["Model"] == best_model).any():
         top = imp[imp["Model"] == best_model].sort_values("Importance", ascending=False).head(8).iloc[::-1].copy()
         top["Feature"] = top["Feature"].map(fname)
@@ -1998,6 +2003,7 @@ def drivers_row():
         a.info("The feature-importance file is not in the data folder.")
     with b:
         st.markdown("**Remember**")
+        st.caption("Two things to keep in mind when reading the chart")
         glass(st, "i", "Importance is not cause", "It shows what the model uses, not what causes a severe collision.")
         glass(st, "ii", "Recorded collisions only", "Driver age, vehicle counts and pedestrian details are known after a collision is recorded, "
                                                     "so this classifies recorded collisions. It does not predict accidents before they happen.")
@@ -2065,30 +2071,28 @@ def evidence_expanders():
 def model_page():
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
-             "How the final model was built, how it scored on collisions it had never seen, and what to watch out for.")
+             "How the final model scored on collisions it had never seen, and what to watch out for.")
         fr, sr = float(pb["Fatal_recall"]), float(pb["Serious_recall"])
         _bm = pd.DataFrame([pick_row(T, n, BESTM[n]) for n in MODELS])
         _top = str(_bm.sort_values("Fatal_recall", ascending=False).iloc[0]["Model"])
         why_not = (f"Why not {_top}, which found the most Fatal on the test set? The choice rule was fixed on training data before the test, and the models are close."
                    if _top != best_model else "Is it the best on every score? No, the models are close. The choice rule was fixed on training data before the test.")
-        guide(90, ["This is my method from Chapter 3 in six steps: data, preparation, balancing, three models, a fixed choice rule, one test.",
+        guide(90, ["This page shows the result of the method in Chapter 3. The method steps are on my slides.",
                    f"'Always Slight' is {pct(BASE_ACC)} accurate but finds no Fatal or Serious collision. My model finds {pct(fr)} of Fatal and {pct(sr)} of Serious.",
                    "The chart ranks all 15 experiments on training data. Grey ones broke a limit (accuracy or Serious found). Gold = the most Fatal found among those that passed.",
                    f"The honest limit: only {_of100(pb['Fatal_precision'])} of Fatal alerts are real, so it flags collisions for review, it does not decide single cases."],
               [why_not,
                "Why is accuracy lower than always-Slight? On purpose: finding rare Fatal and Serious collisions costs accuracy.",
                "Is it reliable? Open the first box at the bottom: over-fitting check, accuracy floors and the decision rule."])
-        section("How it was built", None, n="1")
-        flow_strip()
-        section("The result", None, n="2")
+        section("The result", None, n="1")
         result_cards()
-        section("Which of the 15 experiments?", None, n="3")
+        section("Which of the 15 experiments?", None, n="2")
         experiment_grid()
-        section("Where it is right and wrong", None, n="4")
+        section("Where it is right and wrong", None, n="3")
         errors_row()
-        section("What drives it", None, n="5")
+        section("What drives it", None, n="4")
         drivers_row()
-        section("Evidence for questions", "Collapsed so the page stays short. Open only if asked.", n="6")
+        section("Evidence for questions", "Collapsed so the page stays short. Open only if asked.", n="5")
         evidence_expanders()
 
 
