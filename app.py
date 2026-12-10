@@ -641,6 +641,7 @@ def page_anim_css():
     return "".join(out)
 
 
+CSS = CSS.replace("</style>", '\n/* ===== AccidentIQ refresh: calm animated texture + clearer chart/table hierarchy ===== */\n.stApp{position:relative;isolation:isolate;background-color:transparent;}\n.stApp::before{\n  content:"";position:fixed;inset:-18%;z-index:-1;pointer-events:none;\n  background:\n    radial-gradient(ellipse at 12% 18%,rgba(242,169,0,.075),transparent 32%),\n    radial-gradient(ellipse at 82% 28%,rgba(56,163,216,.065),transparent 34%),\n    radial-gradient(ellipse at 55% 88%,rgba(34,176,125,.045),transparent 38%),\n    radial-gradient(rgba(128,128,128,.12) .7px,transparent .9px);\n  background-size:auto,auto,auto,22px 22px;\n  opacity:.78;animation:ambientDrift 34s ease-in-out infinite alternate;\n}\n@keyframes ambientDrift{\n  0%{transform:translate3d(-.6%,0,0) scale(1);background-position:0 0,0 0,0 0,0 0;}\n  100%{transform:translate3d(.6%,-.7%,0) scale(1.025);background-position:35px -22px,-28px 18px,18px 24px,11px 11px;}\n}\n.block-container{max-width:1500px;padding-left:clamp(1rem,3vw,2.8rem);padding-right:clamp(1rem,3vw,2.8rem);}\n[data-testid="stMetric"],[data-testid="stPlotlyChart"],[data-testid="stAlert"],.glass,[data-testid="stExpander"]{\n  border-radius:12px!important;box-shadow:0 8px 24px rgba(0,0,0,.045);\n}\n[data-testid="stMetric"]{padding:18px 20px!important;border-left-width:4px!important;}\n[data-testid="stPlotlyChart"]{padding:12px 14px!important;}\n.glass{border-radius:12px!important;padding:20px 22px!important;}\n.hero{border-radius:16px!important;padding:38px 40px 32px!important;}\n.hero::before{height:6px!important;}\n.sect{margin:34px 0 8px!important;gap:14px!important;}\n.sect .n{border-radius:7px!important;padding:6px 10px!important;}\n.sect h3{font-size:1.45rem!important;letter-spacing:.015em!important;}\n.tbl-wrap{border-radius:12px!important;box-shadow:0 8px 24px rgba(0,0,0,.04);}\n.tbl{font-size:.9rem!important;}\n.tbl th,.tbl td{padding:13px 15px!important;}\n.tbl thead th{position:sticky;top:0;z-index:1;}\n.tbl tbody tr:nth-child(even){background:rgba(128,128,128,.045);}\n.tbl tbody tr:hover{background:rgba(242,169,0,.09);}\n[data-testid="stTabs"] [data-baseweb="tab-list"]{gap:8px;}\nbutton[data-baseweb="tab"]{border-radius:9px 9px 0 0!important;}\n[data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]{min-width:0;}\n@media(max-width:800px){\n .hero{padding:28px 22px 24px!important;}\n .sect h3{font-size:1.2rem!important;}\n .tbl th,.tbl td{padding:10px 11px!important;}\n}\n@media(prefers-reduced-motion:reduce){\n .stApp::before{animation:none!important;}\n}\n' + "</style>")
 st.markdown(CSS.replace("__ANIM__", page_anim_css()), unsafe_allow_html=True)
 
 LOADER_SECONDS = 1.6      # how long the first-load animation plays at least (set to 0 to skip the pause)
@@ -1550,6 +1551,12 @@ def overview():
         if f is None:
             return
         filtered = len(f) < len(acc)
+        st.markdown(
+            '<div class="glass"><h4>How to read this dashboard</h4>'
+            '<p>Start with the summary indicators, then review the severity distribution, compare contributing '
+            'conditions, inspect the geographic pattern and finish with the time trend. All results respond to '
+            'the filters above.</p></div>', unsafe_allow_html=True
+        )
 
         # ---- KPI cards (collisions, Fatal+Serious share, final model's test performance)
         overall, scen = (acc["Severity"] <= 2).mean(), (f["Severity"] <= 2).mean()
@@ -1563,30 +1570,33 @@ def overview():
         k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
 
-        # ---- pie + bar: same heading row, same height
-        section("Severity and conditions", "How are recorded severity levels distributed across road and environmental conditions?")
+        # ---- clear, chapter-3-aligned sequence: distribution, then contributing conditions
+        section("1 · Severity distribution", "First understand how many recorded collisions fall into each severity level.")
+        st.markdown("**Share of recorded collisions by severity**")
+        show(severity_pie(f, 360))
+        st.caption("Slight is the most common class. Fatal and Serious are less frequent, which is why the modelling stage considers class imbalance.")
+
+        section("2 · Contributing conditions", "Compare the recorded Fatal and Serious share across road and environmental conditions.")
         dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
-        dim = st.radio("Compare by", dims, horizontal=True, key="ov_dim") if dims else None
-        pie_box, bar_box = st.columns([2, 3])
-        pie_box.markdown("**How severe are the collisions?**")
-        show(severity_pie(f, 340), pie_box)
+        dim = st.radio("Choose a condition to compare", dims, horizontal=True, key="ov_dim") if dims else None
         if dim:
-            bar_box.markdown(f"**Fatal and Serious share by {dim.lower()}**")
-            fig_bar, tab_bar = severity_by_category(f, dim, height=340, avg=scen)
+            st.markdown(f"**Recorded severity by {dim.lower()}**")
+            fig_bar, tab_bar = severity_by_category(f, dim, height=max(360, 110 + 38 * 8), avg=scen)
             if fig_bar is not None:
-                show(fig_bar, bar_box)
+                show(fig_bar)
+                st.caption("Bars show the Fatal and Serious share. The remaining share is Slight. The dashed line is the overall Fatal + Serious share in the currently filtered records.")
             else:
-                bar_box.info("Too few collisions in each group to compare. Widen the filters.")
+                st.info("There are too few collisions in each group to compare. Widen the filters.")
 
         # ---- map
-        section("Where collisions were recorded", "Each dot or glow marks a recorded collision location in the dataset.")
+        section("3 · Geographic distribution", "Explore where the recorded collisions are located. Each dot or glow represents a recorded collision.")
         m1, m2 = st.columns([3, 2])
         level = m1.radio("Severity shown", ["All"] + SEV_ORDER, horizontal=True)
         mode = m2.radio("Map style", ["Points", "Heat map"], horizontal=True)
         uk_map(f if level == "All" else f[f["Severity Label"] == level], mode)
 
         # ---- line chart
-        section("Trends over time", "How do collision counts and recorded severity shares vary by year, month and hour?")
+        section("4 · Trends over time", "Finally, examine how collision counts or recorded severity shares vary by year, month and hour.")
         by, measure = trend_controls(st, "ov_trend")
         if by:
             show(trend_chart(f, by, measure))
