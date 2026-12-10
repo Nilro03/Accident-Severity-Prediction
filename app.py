@@ -923,11 +923,25 @@ if not Path(folder).exists():
     st.stop()
 
 
-@st.cache_data
+@st.cache_data(max_entries=6, show_spinner=False)
 def read(name, folder, stamp, clean=True):
-    """stamp = file modified time: re-exporting the CSV files from the notebook refreshes the cache by itself."""
-    df = pd.read_csv(Path(folder) / name, low_memory=False)
-    return df.loc[:, ~df.columns.str.startswith("Unnamed")] if clean else df
+    """Read and compact a CSV. File timestamp invalidates the cache after a notebook re-export."""
+    df = pd.read_csv(Path(folder) / name, low_memory=True)
+    if clean:
+        df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
+    # Compact numeric columns and low-cardinality text columns (e.g. road/weather labels).
+    # Keep identifier-like text columns as strings; converting those to categories can cost more.
+    for col in df.select_dtypes(include=["integer"]).columns:
+        df[col] = pd.to_numeric(df[col], downcast="integer")
+    for col in df.select_dtypes(include=["floating"]).columns:
+        df[col] = pd.to_numeric(df[col], downcast="float")
+    n = len(df)
+    if n:
+        for col in df.select_dtypes(include=["object"]).columns:
+            unique = df[col].nunique(dropna=False)
+            if unique <= min(500, max(20, int(n * 0.08))):
+                df[col] = df[col].astype("category")
+    return df
 
 
 @st.cache_data
@@ -1334,6 +1348,10 @@ def uk_map(df, mode="Points", height=480):
         return
     center, zoom = map_view(d)
     if mode == "Heat map":
+        # Plotly map traces can consume substantial RAM with hundreds of thousands of points.
+        # A deterministic sample preserves the broad spatial pattern while keeping deployment stable.
+        if len(d) > 50000:
+            d = d.sample(50000, random_state=1)
         kw = dict(lat="latitude", lon="longitude", radius=9, center=center, zoom=zoom,
                   color_continuous_scale=[[0, "rgba(242,169,0,0)"], [0.4, ACCENT], [0.75, ORANGE], [1, RED]])
         fn = getattr(px, "density_map", None)
@@ -1353,6 +1371,8 @@ def uk_map(df, mode="Points", height=480):
     show(fig)
     if mode == "Points":
         st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions.")
+    else:
+        st.caption(f"Density view uses up to 50,000 sampled collisions to reduce memory use (from {len(df):,} filtered records).")
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
