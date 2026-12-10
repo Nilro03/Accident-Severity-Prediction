@@ -1620,20 +1620,20 @@ def overview():
         section("Where and when", None, n="2")
         key_point("The map shows where every recorded collision is (colour = severity); the trend shows the busy periods. "
                   "They are the visual modules listed in Chapter 3.10.", "3.10")
-        left, right = st.columns(2, gap="large")
+        left, right = panel_pair([1, 1], 700)
         with left:
-            with st.container(border=True):
+            if True:
                 st.markdown("**Where collisions were recorded** · colour = severity")
                 mode = st.radio("Map style", ["Points", "Heat map"], horizontal=True)
-                uk_map(f, mode, height=360)
+                uk_map(f, mode, height=440)
                 if mode == "Heat map":
                     st.caption("Brighter areas = more collisions.")
         with right:
-            with st.container(border=True):
+            if True:
                 st.markdown("**When collisions happen**")
                 by, measure = trend_controls(st, "ov_trend")
                 if by:
-                    show(trend_chart(f, by, measure, height=360))
+                    show(trend_chart(f, by, measure, height=440))
                     st.caption("The Serious share rises while the Fatal share stays flat; this probably reflects changes in how injuries are recorded."
                                if (by == "Year" and measure == "Severity share" and not filtered) else "Use the two switches above to change the period and the measure.")
 
