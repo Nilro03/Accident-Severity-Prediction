@@ -1,9 +1,9 @@
 Model,Parameter,Best,Grid,On grid edge
-Random Forest,max_depth,10.0,"[10, 14]",True
-Random Forest,max_features,0.3,"['sqrt', 0.3]",True
-Random Forest,n_estimators,200.0,"[200, 400]",True
-LightGBM,learning_rate,0.01,"[0.01, 0.03, 0.05]",True
-LightGBM,max_depth,3.0,"[3, 4, 6]",True
-LightGBM,num_leaves,15.0,"[7, 15]",True
+Random Forest,max_depth,10,"[10, 14]",True
+Random Forest,max_features,sqrt,"['sqrt', 0.3]",True
+Random Forest,n_estimators,400,"[200, 400]",True
 XGBoost,learning_rate,0.03,"[0.03, 0.05]",True
-XGBoost,max_depth,3.0,"[3, 4, 6]",True
+XGBoost,max_depth,3,"[3, 4, 6]",True
+LightGBM,learning_rate,0.01,"[0.01, 0.03, 0.05]",True
+LightGBM,max_depth,3,"[3, 4, 6]",True
+LightGBM,num_leaves,7,"[7, 15]",True

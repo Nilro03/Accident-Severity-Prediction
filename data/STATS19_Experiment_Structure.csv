@@ -1,0 +1,16 @@
+Experiment,Model,Imbalance option
+1,Random Forest,No balancing
+2,Random Forest,Class weights
+3,Random Forest,SMOTE (simple)
+4,Random Forest,SMOTENC
+5,Random Forest,Borderline-SMOTE
+6,XGBoost,No balancing
+7,XGBoost,Class weights
+8,XGBoost,SMOTE (simple)
+9,XGBoost,SMOTENC
+10,XGBoost,Borderline-SMOTE
+11,LightGBM,No balancing
+12,LightGBM,Class weights
+13,LightGBM,SMOTE (simple)
+14,LightGBM,SMOTENC
+15,LightGBM,Borderline-SMOTE
