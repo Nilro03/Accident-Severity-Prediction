@@ -89,8 +89,8 @@ CVS, TES = "CV (out-of-fold)", "Test"            # values of the "Set" column in
 HELP = {
     "recall": "Out of all REAL collisions of a severity level, the share the model correctly spotted. "
               "Averaged over the three levels, so the rare Fatal level counts as much as the common Slight one.",
-    "f1": "One balanced score that combines 'how often an alert is right' (precision) and 'how many real cases "
-          "are caught' (recall). Averaged over the three levels. Higher is better.",
+    "f1": "One balanced score that treats Slight, Serious and Fatal equally, so the rare levels count as much "
+          "as the common one. Higher is better.",
     "acc": "Share of all predictions that were exactly right. It can look high simply because most collisions "
            "are Slight.",
     "within": "Share of predictions that were exactly right or only one severity level away "
@@ -1554,12 +1554,6 @@ def key_point(text, ch=None):
     st.markdown(f'<div class="say">{tag}<span>{text}</span></div>', unsafe_allow_html=True)
 
 
-def guide(seconds, says, asked=None):
-    """Collapsed presenter guide: what to say on this page and how to answer the likely questions."""
-    with st.expander(f"🎤 Presenter guide · about {seconds} seconds", expanded=False):
-        st.markdown("**Say**\n\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(says, 1)))
-        if asked:
-            st.markdown("**If asked**\n\n" + "\n".join(f"- {t}" for t in asked))
 
 
 def overview():
@@ -1567,13 +1561,6 @@ def overview():
         hero("Dashboard", "What the collision data shows",
              "Every collision ends as Slight, Serious or Fatal. Start with the summary, then the severity mix, the map and the trend.",
              chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra=scene_html())
-        n_f = float((acc["Severity"] == 1).mean())
-        guide(45, [f"This is AccidentIQ. It uses {len(acc):,} police-recorded STATS19 collisions ({YEARS[0]}–{YEARS[1]}), as in Chapter 3.4.",
-                   f"The ring shows the problem: only {n_f:.1%} of collisions are Fatal and most are Slight. This class imbalance is why Chapter 3.7 compares balancing methods.",
-                   "The map and the trend show where and when collisions are recorded. Everything follows the filters.",
-                   "Now click **Model** to see the result."],
-              ["Why does the Serious share rise by year? Police forces moved to injury-based recording, so part of the rise is recording, not roads.",
-               "Is this the full file? No: a stratified random sample of the latest 20 years, so each severity keeps its original share."])
         with st.expander("Filters (optional) · the cards, charts and map below follow them", expanded=False):
             f = dashboard_filters()
         if f is None:
@@ -1590,7 +1577,7 @@ def overview():
                   delta_color="inverse", help="Share of collisions recorded as Fatal or Serious. Red = higher than average.")
         k3.metric("Model balanced score (F1)", pct(pb["Macro_F1"]), f"{(pb['Macro_F1'] - BASE_F1) * 100:+.0f} pts vs always Slight",
                   help=f"{best_model} on the unseen test set. " + HELP["f1"])
-        k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"{pct(pb['Fatal_precision'])} of alerts real",
+        k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"+{pb['Fatal_recall'] * 100:.0f} pts vs always Slight",
                   delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
 
         # ---- 1. severity mix | riskiest conditions
@@ -1738,7 +1725,7 @@ def predict_tab(pipe, cols, vals, when, hour, model_name):
     st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
     score_bars(classes, proba, base, top)
     st.caption("These are scores, not real-world "
-               f"chances. On the test data only {pct(model_stats(model_name)['Fatal_precision'])} of the model's Fatal alerts were real.")
+               "chances. Use them as a flag for review, not to decide a single case.")
     callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
 
@@ -1788,12 +1775,6 @@ def predictor():
              "Describe a collision on the left. The model shows which severity level the details point to. "
              "Driver, vehicle and pedestrian details are only known after a collision has been recorded, so this is a "
              "what-if tool for recorded or imagined collisions, not an early warning.")
-        guide(45, ["Here the model is used. I describe a recorded or imagined collision on the left.",
-                   "The right side shows the class it points to, the score for each class and a suggested response level.",
-                   "The second tab repeats the same collision across all hours and months, so we see when the score is highest.",
-                   "It classifies recorded collisions only: driver and vehicle details are known after the event, so it is not an early warning."],
-              ["Are the scores probabilities? No, they are model scores, not real-world probabilities.",
-               "Can I trust a Fatal alert? Only about 1 in 19 Fatal alerts is real on the test set, so treat it as a flag for review."])
         loaded = load_for_page()
         if loaded is None:
             return
@@ -1819,15 +1800,13 @@ def predictor():
 
 # ---------------------------------------------------------------- model (test results + how it was built)
 def class_table(p, pcol):
-    """Precision / recall / F1 / support per severity level for the predictions in column `pcol`."""
+    """Recall / support per severity level for the predictions in column `pcol`."""
     rows = []
     for k in (1, 2, 3):
         actual, said = (p["Actual_Severity"] == k), (p[pcol] == k)
-        tp, n_act, n_said = int((actual & said).sum()), int(actual.sum()), int(said.sum())
+        tp, n_act = int((actual & said).sum()), int(actual.sum())
         rec = tp / n_act if n_act else np.nan
-        prec = tp / n_said if n_said else np.nan
-        f1 = 2 * prec * rec / (prec + rec) if (n_act and n_said and (prec + rec) > 0) else (0.0 if n_act else np.nan)
-        rows.append({"Severity": SEV_LABEL[k], "Precision": prec, "Recall": rec, "F1": f1, "Support": n_act})
+        rows.append({"Severity": SEV_LABEL[k], "Recall": rec, "Support": n_act})
     return pd.DataFrame(rows)
 
 
@@ -1846,7 +1825,7 @@ def _n_selected():
 
 
 def result_cards():
-    fr, sr, ac, f1, fp = (float(pb[c]) for c in ("Fatal_recall", "Serious_recall", "Accuracy", "Macro_F1", "Fatal_precision"))
+    fr, sr, ac, f1 = (float(pb[c]) for c in ("Fatal_recall", "Serious_recall", "Accuracy", "Macro_F1"))
     n_fatal = int((pred["Actual_Severity"] == 1).sum())
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Fatal collisions found", pct(fr), f"+{fr * 100:.0f} pts vs always Slight",
@@ -1857,7 +1836,7 @@ def result_cards():
               help="Always saying Slight is right most of the time but never finds a Fatal or Serious collision.")
     key_point(f"<b>{best_model}</b> with <b>{html.escape(best_method.lower())}</b> finds <b>{_of100(fr)}</b> Fatal and "
               f"<b>{_of100(sr)}</b> Serious collisions, where 'always Slight' finds none. The price is accuracy "
-              f"({pct(ac)} against {pct(BASE_ACC)}) and many false Fatal alerts (only {_of100(fp)} are real).", "3.9")
+              f"({pct(ac)} against {pct(BASE_ACC)}) and some false Fatal alerts, so use it to flag collisions for review.", "3.9")
 
 
 def _test_grid():
@@ -1978,15 +1957,13 @@ def errors_row():
     a.caption(f"Read one bar: of the real Fatal collisions the model said Fatal for {m_pct.loc['Fatal', 'Fatal']:.0%}, "
               f"Serious for {m_pct.loc['Fatal', 'Serious']:.0%} and Slight for {m_pct.loc['Fatal', 'Slight']:.0%}.")
     b.markdown("**Result for each severity level**")
-    b.caption("Found = real cases the model spotted · Real alerts = how often its alert was right")
+    b.caption("Found = real cases the model spotted")
     d = class_table(pred, pcol).set_index("Severity")
-    d = d.rename(columns={"Recall": "Found (recall)", "Precision": "Alerts that were real", "Support": "Real cases"})
+    d = d.rename(columns={"Recall": "Found (recall)", "Support": "Real cases"})
     with b:
-        html_table(d[["Found (recall)", "Alerts that were real", "F1", "Real cases"]],
-                   {"Found (recall)": "{:.1%}", "Alerts that were real": "{:.1%}", "F1": "{:.1%}", "Real cases": "{:,.0f}"})
+        html_table(d[["Found (recall)", "Real cases"]], {"Found (recall)": "{:.1%}", "Real cases": "{:,.0f}"})
         callout("Read it like this: of 100 real Fatal collisions the model flags "
-                f"<b>{d.loc['Fatal', 'Found (recall)'] * 100:.0f}</b>, but of 100 Fatal alerts only "
-                f"<b>{d.loc['Fatal', 'Alerts that were real'] * 100:.0f}</b> are real. Use it to flag collisions for review, "
+                f"<b>{d.loc['Fatal', 'Found (recall)'] * 100:.0f}</b>. Use it to flag collisions for review, "
                 "not to decide a single case.", warn=True)
 
 
@@ -2063,8 +2040,7 @@ def evidence_expanders():
         st.markdown(
             "- **Severity**: the most serious injury recorded in the collision: Fatal, Serious or Slight.\n"
             "- **Found (recall)**: of the real collisions at a level, how many the model spotted.\n"
-            "- **Alerts that were real (precision)**: when the model says a level, how often it is right.\n"
-            "- **F1 / balanced score**: one score balancing precision and recall, averaged over the three levels.\n"
+            "- **Balanced score (F1)**: one score that treats the three levels equally, so rare levels count as much as common ones.\n"
             "- **Out-of-fold**: the model is checked on training data that was left out while it learned, so the choice is fair.")
 
 
@@ -2072,18 +2048,6 @@ def model_page():
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
              "How the final model scored on collisions it had never seen, and what to watch out for.")
-        fr, sr = float(pb["Fatal_recall"]), float(pb["Serious_recall"])
-        _bm = pd.DataFrame([pick_row(T, n, BESTM[n]) for n in MODELS])
-        _top = str(_bm.sort_values("Fatal_recall", ascending=False).iloc[0]["Model"])
-        why_not = (f"Why not {_top}, which found the most Fatal on the test set? The choice rule was fixed on training data before the test, and the models are close."
-                   if _top != best_model else "Is it the best on every score? No, the models are close. The choice rule was fixed on training data before the test.")
-        guide(90, ["This page shows the result of the method in Chapter 3. The method steps are on my slides.",
-                   f"'Always Slight' is {pct(BASE_ACC)} accurate but finds no Fatal or Serious collision. My model finds {pct(fr)} of Fatal and {pct(sr)} of Serious.",
-                   "The chart ranks all 15 experiments on training data. Grey ones broke a limit (accuracy or Serious found). Gold = the most Fatal found among those that passed.",
-                   f"The honest limit: only {_of100(pb['Fatal_precision'])} of Fatal alerts are real, so it flags collisions for review, it does not decide single cases."],
-              [why_not,
-               "Why is accuracy lower than always-Slight? On purpose: finding rare Fatal and Serious collisions costs accuracy.",
-               "Is it reliable? Open the first box at the bottom: over-fitting check, accuracy floors and the decision rule."])
         section("The result", None, n="1")
         result_cards()
         section("Which of the 15 experiments?", None, n="2")
