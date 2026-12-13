@@ -1877,6 +1877,8 @@ def experiment_grid():
     R = RULE_ALL.copy()
     N, n_ok = len(R), int(R["Eligible"].sum())
     n_acc = int((R["Accuracy"] >= ACC_FLOOR - 1e-9).sum())
+    _p = acc["Severity"].value_counts(normalize=True)      # class shares, for the plain-language reasons below
+    _rand_acc, _rand_ser = float((_p ** 2).sum()), float(_p.get(2, 0.0))
     R["Label"] = R["Model"].astype(str) + " · " + R["Method"].astype(str)
     is_c = ((R["Model"] == best_model) & (R["Method"] == best_method)).tolist()
 
@@ -1930,9 +1932,13 @@ def experiment_grid():
                    f"and {pct(pb['Serious_recall'])} of Serious, and was {pct(pb['Accuracy'])} accurate.")
     with right:
         st.markdown("**How the choice was made**")
-        glass(st, "1", "Stay accurate", f"Right at least {ACC_FLOOR * 100:.0f} times in 100. <b>{n_acc} of {N}</b> pass.")
-        glass(st, "2", "Do not ignore Serious", f"Finds at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious. <b>{n_ok} of {N}</b> are left.")
+        glass(st, "1", "Stay accurate", f"Right at least {ACC_FLOOR * 100:.0f} times in 100. Random guessing by class share gets about "
+                                        f"{_rand_acc * 100:.0f}, so this is a floor, not a target. <b>{n_acc} of {N}</b> pass.")
+        glass(st, "2", "Do not ignore Serious", f"Finds at least {SERIOUS_FLOOR * 100:.0f} of every 100 Serious, about "
+                                                f"{SERIOUS_FLOOR / _rand_ser:.1f} times what random guessing finds ({_rand_ser * 100:.0f}). <b>{n_ok} of {N}</b> are left.")
         glass(st, "3", "Pick the most Fatal", f"Of the {n_ok} left, take the one that finds the most Fatal: <b>{pct(pc['Fatal_recall'])}</b> on training data.")
+        st.caption(f"The {ACC_FLOOR * 100:.0f} and {SERIOUS_FLOOR * 100:.0f} are my own design settings, fixed before the test set was used. "
+                   "They are not a published standard. The 'Is it reliable?' box at the bottom shows what other accuracy floors would change.")
     with st.expander("See the same 15 on the unseen test set"):
         _test_grid()
 
