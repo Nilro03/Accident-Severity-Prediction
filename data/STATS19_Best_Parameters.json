@@ -1,0 +1,132 @@
+{
+  "Random Forest|none": {
+    "model__n_estimators": 200,
+    "model__min_samples_leaf": 3,
+    "model__max_features": 0.5,
+    "model__max_depth": null
+  },
+  "Random Forest|class_weight": {
+    "model__n_estimators": 200,
+    "model__min_samples_leaf": 3,
+    "model__max_features": 0.5,
+    "model__max_depth": null
+  },
+  "Random Forest|hybrid": {
+    "model__n_estimators": 200,
+    "model__min_samples_leaf": 3,
+    "model__max_features": "sqrt",
+    "model__max_depth": 14
+  },
+  "Random Forest|smote_simple": {
+    "model__n_estimators": 400,
+    "model__min_samples_leaf": 30,
+    "model__max_features": 0.3,
+    "model__max_depth": 14
+  },
+  "Random Forest|borderline": {
+    "model__n_estimators": 400,
+    "model__min_samples_leaf": 30,
+    "model__max_features": 0.3,
+    "model__max_depth": 14
+  },
+  "XGBoost|none": {
+    "model__n_estimators": 400,
+    "model__min_child_weight": 10,
+    "model__max_depth": 9,
+    "model__learning_rate": 0.1,
+    "model__colsample_bytree": 0.8
+  },
+  "XGBoost|class_weight": {
+    "model__n_estimators": 400,
+    "model__min_child_weight": 10,
+    "model__max_depth": 9,
+    "model__learning_rate": 0.1,
+    "model__colsample_bytree": 0.8
+  },
+  "XGBoost|hybrid": {
+    "model__n_estimators": 400,
+    "model__min_child_weight": 1,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.03,
+    "model__colsample_bytree": 0.8
+  },
+  "XGBoost|smote_simple": {
+    "model__n_estimators": 400,
+    "model__min_child_weight": 1,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.03,
+    "model__colsample_bytree": 0.8
+  },
+  "XGBoost|borderline": {
+    "model__n_estimators": 400,
+    "model__min_child_weight": 1,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.03,
+    "model__colsample_bytree": 0.8
+  },
+  "LightGBM|none": {
+    "model__num_leaves": 63,
+    "model__n_estimators": 600,
+    "model__min_child_samples": 50,
+    "model__max_depth": 5,
+    "model__learning_rate": 0.1
+  },
+  "LightGBM|class_weight": {
+    "model__num_leaves": 63,
+    "model__n_estimators": 300,
+    "model__min_child_samples": 100,
+    "model__max_depth": 10,
+    "model__learning_rate": 0.05
+  },
+  "LightGBM|hybrid": {
+    "model__num_leaves": 31,
+    "model__n_estimators": 300,
+    "model__min_child_samples": 20,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.05
+  },
+  "LightGBM|smote_simple": {
+    "model__num_leaves": 31,
+    "model__n_estimators": 300,
+    "model__min_child_samples": 20,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.05
+  },
+  "LightGBM|borderline": {
+    "model__num_leaves": 31,
+    "model__n_estimators": 300,
+    "model__min_child_samples": 20,
+    "model__max_depth": 3,
+    "model__learning_rate": 0.05
+  },
+  "CatBoost|none": {
+    "model__learning_rate": 0.1,
+    "model__l2_leaf_reg": 1,
+    "model__iterations": 600,
+    "model__depth": 8
+  },
+  "CatBoost|class_weight": {
+    "model__learning_rate": 0.1,
+    "model__l2_leaf_reg": 1,
+    "model__iterations": 600,
+    "model__depth": 8
+  },
+  "CatBoost|hybrid": {
+    "model__learning_rate": 0.05,
+    "model__l2_leaf_reg": 10,
+    "model__iterations": 600,
+    "model__depth": 6
+  },
+  "CatBoost|smote_simple": {
+    "model__learning_rate": 0.05,
+    "model__l2_leaf_reg": 10,
+    "model__iterations": 300,
+    "model__depth": 8
+  },
+  "CatBoost|borderline": {
+    "model__learning_rate": 0.03,
+    "model__l2_leaf_reg": 3,
+    "model__iterations": 300,
+    "model__depth": 6
+  }
+}

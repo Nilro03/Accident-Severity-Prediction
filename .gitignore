@@ -1,2 +1,5 @@
 *.webm
 *.mp4
+data/STATS19_Combined_Dataset_500K.csv
+data/STATS19_Combined_Dataset_500K.csv
+__pycache__/

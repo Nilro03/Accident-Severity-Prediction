@@ -1,70 +1,89 @@
 {
-  "best_model": "LightGBM",
-  "best_balancing": "Class weights",
-  "best_balancing_key": "class_weight",
+  "best_model": "CatBoost",
+  "best_balancing": "No balancing",
+  "best_balancing_key": "none",
   "selection_policy": {
-    "minimum_oof_accuracy": 0.7,
-    "minimum_oof_serious_recall": 0.25,
-    "primary_metric": "Fatal_recall",
+    "primary_metric": "Utility",
+    "utility": "0.5 x Macro_F1 + 0.5 x Fatal_F2",
     "tie_breakers": [
       "Macro_F1",
-      "MCC",
-      "Fatal_precision"
+      "Fatal_recall",
+      "MCC"
     ],
     "selection_data": "training-only out-of-fold predictions"
   },
   "decision_rule": {
     "weights_fatal_serious_slight": [
-      0.5758371195674411,
-      0.6946408739687936,
+      20.37890433832585,
+      3.246861895746406,
       1.0
     ],
-    "accuracy_floor": 0.7,
+    "accuracy_floor": null,
+    "fatal_beta": 2.0,
+    "utility_alpha": 0.5,
     "note": "predict() of the saved model already applies these weights"
   },
   "balancing_chosen_per_model": {
     "Random Forest": "Class weights",
-    "XGBoost": "Class weights",
-    "LightGBM": "Class weights"
+    "XGBoost": "No balancing",
+    "LightGBM": "Borderline-SMOTE",
+    "CatBoost": "No balancing"
   },
   "best_parameters": {
     "Random Forest": {
-      "model__max_depth": 10,
-      "model__max_features": "sqrt",
-      "model__n_estimators": 400
+      "model__n_estimators": 200,
+      "model__min_samples_leaf": 3,
+      "model__max_features": 0.5,
+      "model__max_depth": null
     },
     "XGBoost": {
-      "model__learning_rate": 0.03,
-      "model__max_depth": 3
+      "model__n_estimators": 400,
+      "model__min_child_weight": 10,
+      "model__max_depth": 9,
+      "model__learning_rate": 0.1,
+      "model__colsample_bytree": 0.8
     },
     "LightGBM": {
-      "model__learning_rate": 0.01,
+      "model__num_leaves": 31,
+      "model__n_estimators": 300,
+      "model__min_child_samples": 20,
       "model__max_depth": 3,
-      "model__num_leaves": 7
+      "model__learning_rate": 0.05
+    },
+    "CatBoost": {
+      "model__learning_rate": 0.1,
+      "model__l2_leaf_reg": 1,
+      "model__iterations": 600,
+      "model__depth": 8
     }
   },
   "cv_selection_score": {
-    "Random Forest | No balancing": 0.40079582008167314,
-    "Random Forest | Class weights": 0.43591925120202313,
-    "Random Forest | SMOTE (simple)": 0.42939029593220435,
-    "Random Forest | SMOTENC": 0.4139850284710316,
-    "Random Forest | Borderline-SMOTE": 0.42467463497950875,
-    "XGBoost | No balancing": 0.40552453548753337,
-    "XGBoost | Class weights": 0.45223310656340904,
-    "XGBoost | SMOTE (simple)": 0.4280348396815651,
-    "XGBoost | SMOTENC": 0.4150090609763641,
-    "XGBoost | Borderline-SMOTE": 0.42570998452383746,
-    "LightGBM | No balancing": 0.40216777206376075,
-    "LightGBM | Class weights": 0.45405146248275063,
-    "LightGBM | SMOTE (simple)": 0.43136980809284875,
-    "LightGBM | SMOTENC": 0.41039391093253774,
-    "LightGBM | Borderline-SMOTE": 0.4233229812425081
+    "Random Forest | No balancing": 0.44630696247282753,
+    "Random Forest | Class weights": 0.44770372250508245,
+    "Random Forest | RUS + SMOTENC (hybrid)": 0.4400184183885235,
+    "Random Forest | SMOTE (simple)": 0.44079672959757293,
+    "Random Forest | Borderline-SMOTE": 0.44515295484386896,
+    "XGBoost | No balancing": 0.44343817216693854,
+    "XGBoost | Class weights": 0.4410473099180775,
+    "XGBoost | RUS + SMOTENC (hybrid)": 0.44544793323533916,
+    "XGBoost | SMOTE (simple)": 0.43909840175527176,
+    "XGBoost | Borderline-SMOTE": 0.4413093016883607,
+    "LightGBM | No balancing": 0.4333069423361128,
+    "LightGBM | Class weights": 0.439775228696471,
+    "LightGBM | RUS + SMOTENC (hybrid)": 0.4451786212847665,
+    "LightGBM | SMOTE (simple)": 0.4444772814550752,
+    "LightGBM | Borderline-SMOTE": 0.44394470838233335,
+    "CatBoost | No balancing": 0.46100745886436223,
+    "CatBoost | Class weights": 0.44573646155178037,
+    "CatBoost | RUS + SMOTENC (hybrid)": 0.4518364563117364,
+    "CatBoost | SMOTE (simple)": 0.4479467753690193,
+    "CatBoost | Borderline-SMOTE": 0.4414060578362121
   },
   "chapter4_comparison": {
-    "models": 3,
+    "models": 4,
     "options_per_model": 5,
     "selected_on": "out-of-fold training data",
-    "final_model": "LightGBM + Class weights + decision rule"
+    "final_model": "CatBoost + No balancing + decision rule"
   },
   "deployed_model_device": "cpu",
   "versions": {

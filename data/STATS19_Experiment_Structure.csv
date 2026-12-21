@@ -1,16 +1,21 @@
 Experiment,Model,Imbalance option
 1,Random Forest,No balancing
 2,Random Forest,Class weights
-3,Random Forest,SMOTE (simple)
-4,Random Forest,SMOTENC
+3,Random Forest,RUS + SMOTENC (hybrid)
+4,Random Forest,SMOTE (simple)
 5,Random Forest,Borderline-SMOTE
 6,XGBoost,No balancing
 7,XGBoost,Class weights
-8,XGBoost,SMOTE (simple)
-9,XGBoost,SMOTENC
+8,XGBoost,RUS + SMOTENC (hybrid)
+9,XGBoost,SMOTE (simple)
 10,XGBoost,Borderline-SMOTE
 11,LightGBM,No balancing
 12,LightGBM,Class weights
-13,LightGBM,SMOTE (simple)
-14,LightGBM,SMOTENC
+13,LightGBM,RUS + SMOTENC (hybrid)
+14,LightGBM,SMOTE (simple)
 15,LightGBM,Borderline-SMOTE
+16,CatBoost,No balancing
+17,CatBoost,Class weights
+18,CatBoost,RUS + SMOTENC (hybrid)
+19,CatBoost,SMOTE (simple)
+20,CatBoost,Borderline-SMOTE

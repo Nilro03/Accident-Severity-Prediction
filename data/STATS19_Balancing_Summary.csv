@@ -1,4 +1,4 @@
-,Original training (none / class weights),SMOTE,SMOTENC,Borderline-SMOTE
-Fatal,5306,329078,329078,329078
-Serious,65616,329078,329078,329078
-Slight,329078,329078,329078,329078
+,Original training (none / class weights),Hybrid RUS + SMOTENC,SMOTE,Borderline-SMOTE
+Fatal,5306,32808,329078,329078
+Serious,65616,65616,329078,329078
+Slight,329078,65616,329078,329078

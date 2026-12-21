@@ -10,21 +10,23 @@ Needs Streamlit >= 1.46 for the real top menu (older versions fall back to the s
 Folder layout (everything the notebook exported goes in ONE folder, either  data/  next to app.py,
 the folder of app.py itself, or the folder named in the environment variable STATS19_DIR):
     app.py
-    stats19_models.py             (written by notebook section 10: the saved model needs it)
+    stats19_models.py             (written by the notebook: the saved model needs it; keep it next to app.py)
     requirements.txt
     STATS19_Streamlit_Cleaned_500K.csv        } needed by every page (the older ..._150K.csv name is still accepted)
-    STATS19_Streamlit_Test_Predictions.csv    }   (section 13 of the notebook re-exports the predictions of the FINAL model)
-    STATS19_v6_All_Results.csv                }   (written by section 12b of the notebook)
+    STATS19_Streamlit_Test_Predictions.csv    }   (section 14 of the notebook exports the predictions of the FINAL model)
+    STATS19_v6_All_Results.csv                }   (written by section 13b of the notebook)
     STATS19_Balancing_Summary.csv             optional (Model page)
     STATS19_Feature_Importance.csv            optional (Model page)
-    STATS19_Final_Model_Floors.csv            optional (Model page: accuracy-floor trade-off)
+    STATS19_Final_Model_Floors.csv            optional (Model page: what the Fatal F-beta setting of the decision rule trades away)
     STATS19_CV_vs_Test_Gap.csv                optional (Model page; worked out from the results file if it is missing)
     STATS19_Best_Model.joblib                 } needed by Predict
-    STATS19_Streamlit_Model_Settings.json     }   (both re-exported by section 13)
-    STATS19_Model_<Name>.joblib               optional, one per model (notebook section 13b): lets the Predict page switch models
+    STATS19_Streamlit_Model_Settings.json     }   (both exported by section 14)
+    STATS19_Model_<Name>.joblib               optional, one per model (extra notebook cell 14b): lets the Predict page switch models
 
-The dashboard follows the FINAL model chosen at the end of the notebook (section 12, exported in section 13). Nothing about the model is
-hard-coded: name, balancing option, decision-rule weights and the list of predictors are read from the exported files.
+The dashboard follows the FINAL model chosen at the end of the notebook (section 13, exported in section 14). Nothing about the model is
+hard-coded: name, balancing option, decision-rule weights, the selection rule and the list of predictors are read from the exported files.
+Only the three models of Chapter 3 (Random Forest, LightGBM, CatBoost) are shown; any other model in the exported files (for example an extra
+XGBoost run) is ignored. Needs: streamlit, pandas, numpy, plotly, scikit-learn, imbalanced-learn, lightgbm, catboost, xgboost, joblib.
 
 THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings > Theme.
 The dashboard follows it automatically. Do NOT add a [theme] section to .streamlit/config.toml.
@@ -77,12 +79,13 @@ ACCENT, GREEN, ORANGE, RED, GREY, BLUE = "#F2A900", "#22B07D", "#F59E0B", "#EF44
 CYAN = "#38A3D8"
 SEV_COLOR = {"Fatal": RED, "Serious": ORANGE, "Slight": GREEN}
 METHOD_COLOR = {"No balancing": GREY, "Class weights": ORANGE, "SMOTE (simple)": CYAN, "SMOTENC": BLUE,
-                "Borderline-SMOTE": GREEN}
+                "RUS + SMOTENC (hybrid)": BLUE, "Borderline-SMOTE": GREEN}
 NEUTRAL = "rgba(128,128,128,.18)"       # tracks / land / grid: a translucent grey works on any background
 ACCENT_SCALE = [[0, "rgba(242,169,0,.08)"], [1, ACCENT]]                       # low = almost transparent
 HEAT_SCALE = [[0, "rgba(245,158,11,.08)"], [0.55, ORANGE], [1, RED]]
 
-MODEL_ORDER = ["Random Forest", "XGBoost", "LightGBM"]
+# The three models of Chapter 3. Anything else in the exported files (e.g. an extra XGBoost run) is ignored by the whole app.
+MODEL_ORDER = ["Random Forest", "LightGBM", "CatBoost"]
 CVS, TES = "CV (out-of-fold)", "Test"            # values of the "Set" column in STATS19_v6_All_Results.csv
 
 # Short plain-language explanations shown as "?" tooltips
@@ -118,7 +121,13 @@ FEATURE_NAMES = {
     "weather_conditions": "Weather", "road_surface_conditions": "Road surface",
     "special_conditions_at_site": "Special conditions at the site", "carriageway_hazards": "Hazards on the road",
     "urban_or_rural_area": "Urban or rural area", "trunk_road_flag": "Trunk road",
+    "Speed_x_Light": "Speed limit and light (combined)", "Surface_x_Weather": "Road surface and weather (combined)",
+    "Hotspot_Cluster": "Location cluster",
 }
+# Predictors the notebook builds from other columns (Chapter 3.6.2). The Predict page does not ask for them: it computes them.
+ENGINEERED_RAW = {"Speed_x_Light": ("speed_limit", "light_conditions"),
+                  "Surface_x_Weather": ("road_surface_conditions", "weather_conditions"),
+                  "Hotspot_Cluster": ("police_force", "urban_or_rural_area")}
 
 # STATS19 code -> plain label (DfT "road safety data guide"; unknown codes show as "Code N")
 CODE_LABELS = {
@@ -1011,7 +1020,7 @@ if missing:
     if first_load:
         loader.empty()
     st.error("Missing file(s) in the data folder: " + ", ".join(missing)
-             + ". They are exported by the notebook (sections 12b and 13).")
+             + ". They are exported by the notebook (sections 13b and 14).")
     data_settings()
     st.stop()
 
@@ -1047,7 +1056,7 @@ def has(col):
     return col in acc.columns
 
 
-# ---- test-set predictions (section 13 of the notebook writes the FINAL model into the Best_Model_* columns)
+# ---- test-set predictions (section 14 of the notebook writes the FINAL model into the Best_Model_* columns)
 pred["collision_index"] = pred["collision_index"].astype(str)
 pred["Hour"] = pd.to_datetime(pred["time"].astype(str), format="%H:%M", errors="coerce").dt.hour
 _extra = [c for c in ("police_force_label", "weather_conditions_label", "light_conditions_label") if has(c)]
@@ -1058,25 +1067,50 @@ if _extra:
 # ---- model scores: 3 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
 T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
 CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
-MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]
-# Selection rule (the same one as the notebook and Chapter 3): training-only out-of-fold results, keep the combinations with
-# accuracy >= ACC_FLOOR and Serious recall >= SERIOUS_FLOOR, then take the highest Fatal recall (ties: macro F1, Fatal precision).
+MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]       # other models in the files (e.g. XGBoost) are ignored
+T, CT = T[T["Model"].isin(MODELS)], CT[CT["Model"].isin(MODELS)]
+
+
+def _num(x, default=None):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+# Selection rule: read from the exported settings. New notebook: highest out-of-fold UTILITY (no accuracy floor).
+# Older notebooks: accuracy and Serious-recall floors, then the highest Fatal recall.
 _rule0 = (SETTINGS.get("decision_rule") or {}) if isinstance(SETTINGS, dict) else {}
-ACC_FLOOR = float(_rule0.get("accuracy_floor", 0.70))
-SERIOUS_FLOOR = float(_rule0.get("serious_recall_floor", 0.25))
+ACC_FLOOR = _num(_rule0.get("accuracy_floor"))
+SERIOUS_FLOOR = _num(_rule0.get("serious_recall_floor"))
+UTILITY_MODE = ("Utility" in CT.columns) and ACC_FLOOR is None
+UTIL_ALPHA = _num(_rule0.get("utility_alpha"), 0.5)
+UTIL_BETA = _num(_rule0.get("fatal_beta"), 2.0)
+if not UTILITY_MODE:
+    ACC_FLOOR = 0.70 if ACC_FLOOR is None else ACC_FLOOR
+    SERIOUS_FLOOR = 0.25 if SERIOUS_FLOOR is None else SERIOUS_FLOOR
 
 
 def rule_table(df):
-    """All combinations in `df`, with an 'Eligible' flag, ordered by the selection rule (eligible first)."""
+    """All combinations in `df`, ordered by the selection rule (best first). 'Eligible' is only used by the older floors rule."""
     d = df.copy()
-    for c_ in ("Accuracy", "Serious_recall", "Fatal_recall", "Macro_F1", "Fatal_precision"):
-        d[c_] = pd.to_numeric(d[c_], errors="coerce")
+    for c_ in ("Accuracy", "Serious_recall", "Fatal_recall", "Macro_F1", "Fatal_precision", "Utility", "MCC"):
+        if c_ in d.columns:
+            d[c_] = pd.to_numeric(d[c_], errors="coerce")
+    if UTILITY_MODE:
+        d["Eligible"] = True
+        keys = [c_ for c_ in ("Utility", "Macro_F1", "Fatal_recall", "MCC") if c_ in d.columns]
+        return d.sort_values(keys, ascending=False).reset_index(drop=True)
     d["Eligible"] = (d["Accuracy"] >= ACC_FLOOR - 1e-9) & (d["Serious_recall"] >= SERIOUS_FLOOR - 1e-9)
     return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1", "Fatal_precision"], ascending=False).reset_index(drop=True)
 
 
-RULE_ALL = rule_table(CT[CT["Model"].isin(MODELS)])
-BESTM = {n: RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"] for n in MODELS}
+RULE_ALL = rule_table(CT)
+_chosen = (SETTINGS.get("balancing_chosen_per_model") or {}) if isinstance(SETTINGS, dict) else {}
+BESTM = {}
+for n in MODELS:                                  # the option the notebook reported for each model; else the best by the rule
+    _m = _chosen.get(n)
+    BESTM[n] = _m if (_m is not None and ((CT["Model"] == n) & (CT["Method"] == _m)).any()) else RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"]
 
 # ---- over-fitting check (CV vs test): use the exported file if there is one, otherwise work it out from the results table
 if data.get("gap") is None:
@@ -1155,7 +1189,7 @@ def missing_files(names):
 def need_files(names, what):
     callout(f"<b>{what} needs {len(names)} more file(s)</b> in the data folder: "
             + ", ".join(f"<code>{html.escape(n)}</code>" for n in names)
-            + ". They are created by the notebook (section 13 of the notebook exports them for the final model).", warn=True)
+            + ". They are created by the notebook (section 14 exports them for the final model).", warn=True)
 
 
 def _patch_old_imputers(obj, _seen=None):
@@ -1202,7 +1236,7 @@ def load_for_page():
             return load_model(folder, stamp)
     except Exception as e:      # usually a missing stats19_models.py or a library-version mismatch
         st.error("The saved model could not be loaded. Check that `stats19_models.py` is in the same folder as app.py "
-                 "and that scikit-learn, xgboost (and lightgbm, imbalanced-learn) have the same versions as in the "
+                 "and that scikit-learn, catboost, lightgbm, xgboost and imbalanced-learn have the same versions as in the "
                  f"notebook (see the versions in {SETTINGS_FILE}). Details: {type(e).__name__}: {e}")
         return None
 
@@ -1227,12 +1261,54 @@ def light_code(when, hour):
     return 1.0 if (12 - day_len / 2) <= hour + 0.5 < (12 + day_len / 2) else 4.0
 
 
+@st.cache_data(show_spinner=False)
+def cluster_lookup(folder, stamp):
+    """Hotspot_Cluster comes from latitude and longitude, which this page does not ask for. Use the most common cluster of the
+    chosen police force area (and urban or rural type) in the data."""
+    out = {"area": {}, "force": {}, "all": float("nan")}
+    if not (has("Hotspot_Cluster") and has("police_force")):
+        return out
+    hc = acc.dropna(subset=["Hotspot_Cluster"])
+    if hc.empty:
+        return out
+    mode = lambda s_: float(s_.mode().iloc[0])
+    out["all"] = mode(hc["Hotspot_Cluster"])
+    out["force"] = hc.groupby("police_force")["Hotspot_Cluster"].agg(mode).to_dict()
+    if has("urban_or_rural_area"):
+        out["area"] = hc.groupby(["police_force", "urban_or_rural_area"])["Hotspot_Cluster"].agg(mode).to_dict()
+    return out
+
+
+def derived_values(r):
+    """The predictors the notebook builds from other columns (Chapter 3.6.2), computed the same way."""
+    d = {}
+    if "speed_limit" in r and "light_conditions" in r:
+        d["Speed_x_Light"] = r["speed_limit"] * 10 + r["light_conditions"]
+    if "road_surface_conditions" in r and "weather_conditions" in r:
+        d["Surface_x_Weather"] = r["road_surface_conditions"] * 10 + r["weather_conditions"]
+    pf = r.get("police_force")
+    if pf is not None and not (isinstance(pf, float) and math.isnan(pf)):
+        lk = cluster_lookup(folder, (Path(folder) / FILE_ACC).stat().st_mtime)
+        d["Hotspot_Cluster"] = lk["area"].get((pf, r.get("urban_or_rural_area")), lk["force"].get(pf, lk["all"]))
+    return d
+
+
+def ui_columns(cols):
+    """The model's predictors plus the plain inputs the engineered predictors are built from."""
+    extra = []
+    for f_, raw in ENGINEERED_RAW.items():
+        if f_ in cols:
+            extra += [r_ for r_ in raw if r_ not in cols and r_ not in extra]
+    return list(cols) + extra
+
+
 def build_frame(cols, base_vals, times):
     """One input row per (date, hour, overrides), built like the training data. Anything the page does not set is
     left empty, and the model's own imputer fills it exactly as in training."""
     rows = []
     for when, hour, over in times:
         r = {**base_vals, **time_values(when, hour), **over}
+        r = {**r, **derived_values(r)}
         rows.append({c: r.get(c, np.nan) for c in cols})
     return pd.DataFrame(rows, columns=cols).astype(float)
 
@@ -1241,9 +1317,11 @@ def feature_widgets(prefix, cols, settings, skip=()):
     """One widget per model predictor that is not date or hour. Returns {predictor: value}."""
     cat_opts = settings.get("categorical_options", {})
     ranges = settings.get("numeric_ranges", {})
-    binary = set(settings.get("binary_features", []))
+    binary = set(settings.get("binary_features") or [c for c in cols if c in acc.columns and c not in INT_WIDGETS
+                                                      and c not in ("speed_limit",) and c not in ENGINEERED_RAW
+                                                      and pd.api.types.is_numeric_dtype(acc[c]) and acc[c].dropna().isin([0, 1]).all()])
     vals = {}
-    todo = [f for f in cols if f not in TIME_FEATS and f not in skip]
+    todo = [f for f in cols if f not in TIME_FEATS and f not in skip and f not in ENGINEERED_RAW]
     groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
     groups.append(("Other details", [f for f in todo if all(f not in fs for _, fs in GROUPS)]))
     shown = [(t_, fs) for t_, fs in groups if fs]
@@ -1267,7 +1345,7 @@ def feature_widgets(prefix, cols, settings, skip=()):
                     vals[f] = float(st.selectbox(label + " (mph)", SPEED_LIMITS, index=1, key=key))
                 elif f in INT_WIDGETS:
                     lo, hi, dflt = INT_WIDGETS[f]
-                    med = ranges.get(f, {}).get("median")
+                    med = ranges.get(f, {}).get("median", acc[f].median() if f in acc.columns else None)
                     if med is not None and lo <= med <= hi and f.endswith("_age"):
                         dflt = int(round(med))
                     vals[f] = float(st.number_input(label, lo, hi, dflt, step=1, key=key))
@@ -1275,7 +1353,7 @@ def feature_widgets(prefix, cols, settings, skip=()):
                     vals[f] = float(st.checkbox(label, key=key))
                 else:
                     r_ = ranges.get(f, {})
-                    vals[f] = float(st.number_input(label, value=float(r_.get("median", 0.0)), key=key))
+                    vals[f] = float(st.number_input(label, value=float(r_.get("median", acc[f].median() if f in acc.columns else 0.0)), key=key))
     if "youngest_driver_age" in vals and "oldest_driver_age" in vals and vals["youngest_driver_age"] > vals["oldest_driver_age"]:
         st.warning("The youngest driver cannot be older than the oldest driver; the model will still score it.")
     return vals
@@ -1637,7 +1715,7 @@ def model_file(name):
 
 
 def available_models():
-    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by notebook section 13b."""
+    """{model: file}. The best model comes from STATS19_Best_Model.joblib; the others from the files written by the extra notebook cell 14b."""
     ok = {}
     for n in MODELS:
         if n == best_model and (Path(folder) / MODEL_FILE).exists():
@@ -1678,7 +1756,7 @@ def choose_model(best_pipe):
                     help="All three models learned from the same training data. Change the model to see how the result changes.")
     missing = [m for m in MODELS if m not in avail]
     if missing:
-        st.caption(f"Only the selected model is saved so far. To switch to {', '.join(missing)}, run section 13b of the notebook "
+        st.caption(f"Only the selected model is saved so far. To switch to {', '.join(missing)}, run the extra notebook cell 14b "
                    "(it writes one .joblib file per model) and copy those files into the data folder.")
     name, pipe = best_model, best_pipe
     if pick != best_model and pick in avail:
@@ -1724,8 +1802,11 @@ def predict_tab(pipe, cols, vals, when, hour, model_name):
     verdict_card(top, hi_score, base_fs)
     st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
     score_bars(classes, proba, base, top)
-    st.caption("These are scores, not real-world "
-               "chances. Use them as a flag for review, not to decide a single case.")
+    _ms = model_stats(model_name)
+    _prec = _num(_ms.get("Fatal_precision"))
+    _alert = (f" On the unseen test set only about {_prec:.0%} of this model's Fatal alerts (about 1 in {max(1, round(1 / _prec))}) "
+              "were real Fatal collisions.") if _prec else ""
+    st.caption("These are scores, not real-world chances. Use them as a flag for review, not to decide a single case." + _alert)
     callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
 
 
@@ -1745,13 +1826,13 @@ def scenario_figure(x, y, base, title, xtitle, xticks=None):
 def whatif_tab(pipe, cols, vals, when, hour):
     st.caption("Same details as on the left, tested across a whole day and a whole year. These are your own assumptions, not a "
                "forecast: the model learned from past collisions and does not know future weather."
-               + (" Light is set from the date and hour here." if "light_conditions" in cols else ""))
+               + (" Light is set from the date and hour here." if "light_conditions" in vals else ""))
     classes = [int(c) for c in pipe.classes_]
     hi_idx = [i for i, c in enumerate(classes) if c <= 2]
     base, base_fs = base_rates(classes)
 
     def over(d, h):
-        return {"light_conditions": light_code(d, h)} if "light_conditions" in cols else {}
+        return {"light_conditions": light_code(d, h)} if "light_conditions" in vals else {}
 
     Xd = build_frame(cols, vals, [(when, h, over(when, h)) for h in range(24)])
     day_hi = pipe.predict_proba(Xd)[:, hi_idx].sum(axis=1)
@@ -1788,7 +1869,10 @@ def predictor():
                 c1, c2 = st.columns(2)
                 when = c1.date_input("Date", value=date.today(), key="pr_date")
                 hour = c2.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
-                vals = feature_widgets("pr", cols, settings)
+                vals = feature_widgets("pr", ui_columns(cols), settings)
+                if "Hotspot_Cluster" in cols:
+                    st.caption("The model also uses a location cluster. This page does not ask for coordinates, so it is set from the "
+                               "police force area and the urban or rural choice (the most common cluster there in the data).")
         with right:
             st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
             t1, t2 = st.tabs(["Prediction", "What if: day and year"])
@@ -1834,13 +1918,15 @@ def result_cards():
     c3.metric("Balanced score (macro F1)", pct(f1), f"{(f1 - BASE_F1) * 100:+.0f} pts vs always Slight", help=HELP["f1"])
     c4.metric("Overall correct", pct(ac), f"{(ac - BASE_ACC) * 100:+.0f} pts vs always Slight",
               help="Always saying Slight is right most of the time but never finds a Fatal or Serious collision.")
+    _p = _num(pb.get("Fatal_precision"))
+    _alerts = f" Only about {_p:.0%} of its Fatal alerts were real (about 1 in {max(1, round(1 / _p))})." if _p else ""
     key_point(f"<b>{best_model}</b> with <b>{html.escape(best_method.lower())}</b> finds <b>{_of100(fr)}</b> Fatal and "
               f"<b>{_of100(sr)}</b> Serious collisions, where 'always Slight' finds none. The price is accuracy "
-              f"({pct(ac)} against {pct(BASE_ACC)}) and some false Fatal alerts, so use it to flag collisions for review.", "3.9")
+              f"({pct(ac)} against {pct(BASE_ACC)}) and many false Fatal alerts.{_alerts} Use it to flag collisions for review.", "3.9")
 
 
 def _test_grid():
-    """The same 15 experiments on the unseen test set (Chapter 4 table). Kept, but only opened on request."""
+    """The same experiments on the unseen test set (Chapter 4 table). Kept, but only opened on request."""
     metrics = {"Fatal found": "Fatal_recall", "Serious found": "Serious_recall", "Balanced score (F1)": "Macro_F1", "Overall correct": "Accuracy"}
     choice = pick_one("Score shown", list(metrics), "mdl_metric", "Fatal found")
     col = metrics[choice]
@@ -1849,7 +1935,7 @@ def _test_grid():
     d[col] = pd.to_numeric(d[col])
     fig = px.bar(d, x="Method", y=col, color="Model", barmode="group",
                  category_orders={"Model": MODELS, "Method": methods},
-                 color_discrete_sequence=[CYAN, ORANGE, GREEN])
+                 color_discrete_sequence=[CYAN, ORANGE, GREEN, BLUE])
     for tr in fig.data:      # the selected model: dark outline and a star in its label
         chosen_ = [(tr.name == best_model and x_ == best_method) for x_ in tr.x]
         tr.marker.line.width = [3 if c_ else 0 for c_ in chosen_]
@@ -1871,8 +1957,8 @@ def _test_grid():
     st.caption("Unseen test set. ★ and a dark outline = the selected model.")
 
 
-def experiment_grid():
-    """The choice in one picture: all 15 experiments ranked on TRAINING data (the data the rule used).
+def experiment_grid_floors():
+    """Older notebooks (accuracy and Serious-recall floors): all experiments ranked on TRAINING data (the data the rule used).
     Grey = dropped by a limit (with the reason), blue = passed both limits, gold = chosen (most Fatal found among those that passed)."""
     R = RULE_ALL.copy()
     N, n_ok = len(R), int(R["Eligible"].sum())
@@ -1926,7 +2012,7 @@ def experiment_grid():
 
     left, right = panel_pair([3, 2], 590)
     with left:
-        st.markdown("**All 15 experiments, ranked on training data**")
+        st.markdown(f"**All {N} experiments, ranked on training data**")
         show(fig)
         st.caption(f"Training data only (out-of-fold). On the unseen test the chosen model found {pct(pb['Fatal_recall'])} of Fatal "
                    f"and {pct(pb['Serious_recall'])} of Serious, and was {pct(pb['Accuracy'])} accurate.")
@@ -1939,8 +2025,63 @@ def experiment_grid():
         glass(st, "3", "Pick the most Fatal", f"Of the {n_ok} left, take the one that finds the most Fatal: <b>{pct(pc['Fatal_recall'])}</b> on training data.")
         st.caption(f"The {ACC_FLOOR * 100:.0f} and {SERIOUS_FLOOR * 100:.0f} are my own design settings, fixed before the test set was used. "
                    "They are not a published standard. The 'Is it reliable?' box at the bottom shows what other accuracy floors would change.")
-    with st.expander("See the same 15 on the unseen test set"):
+    with st.expander(f"See the same {N} on the unseen test set"):
         _test_grid()
+
+
+def experiment_grid_utility():
+    """The choice in one picture: every experiment ranked by its out-of-fold UTILITY on TRAINING data (no accuracy floor)."""
+    R = RULE_ALL.copy()
+    N = len(R)
+    R["Label"] = R["Model"].astype(str) + " · " + R["Method"].astype(str)
+    is_c = ((R["Model"] == best_model) & (R["Method"] == best_method)).tolist()
+    colors = [ACCENT if c_ else CYAN for c_ in is_c]
+    txt = [("★ " if c_ else "") + f"{u_:.3f}" + ("  chosen" if c_ else "") for u_, c_ in zip(R["Utility"], is_c)]
+    fig = go.Figure(go.Bar(
+        x=R["Utility"], y=R["Label"], orientation="h", text=txt, textposition="outside", cliponaxis=False,
+        marker=dict(color=colors, line=dict(color="#111111", width=[3 if c_ else 0 for c_ in is_c])),
+        customdata=np.stack([R["Macro_F1"], R["Fatal_recall"], R["Fatal_precision"], R["Accuracy"]], axis=1),
+        hovertemplate=("<b>%{y}</b><br>Utility %{x:.3f}<br>Balanced score (F1) %{customdata[0]:.1%}<br>Fatal found %{customdata[1]:.1%}"
+                       "<br>Real among Fatal alerts %{customdata[2]:.1%}<br>Accuracy %{customdata[3]:.1%}<extra></extra>")))
+    fig.update_yaxes(autorange="reversed", title=None, categoryorder="array", categoryarray=list(R["Label"]))
+    fig.update_xaxes(range=[0, float(R["Utility"].max()) * 1.4], showticklabels=False, showgrid=False,
+                     title="Utility on training data (longer = better)")
+    style(fig, 40 + 27 * N)
+    fig.update_layout(showlegend=False, margin=dict(l=14, r=78, t=10, b=46))
+
+    pc = pick_row(CT, best_model, best_method)
+    u_best = _num(pc.get("Utility"), float(R.iloc[0]["Utility"]))
+    runner = R[~pd.Series(is_c, index=R.index)]
+    close = ""
+    if len(runner) and abs(u_best - float(runner.iloc[0]["Utility"])) < 0.01:
+        close = (f" The runner-up, {html.escape(str(runner.iloc[0]['Label']))}, is only "
+                 f"{abs(u_best - float(runner.iloc[0]['Utility'])):.3f} behind.")
+    key_point(f"<b>{N} experiments</b> were scored on training data. <b>{html.escape(best_model)} · {html.escape(best_method.lower())}</b> "
+              f"had the highest utility ({u_best:.3f}), so it was chosen before the test.{close}", "3.8.5")
+
+    a_, b_ = UTIL_ALPHA, UTIL_BETA
+    left, right = panel_pair([3, 2], 590)
+    with left:
+        st.markdown(f"**All {N} experiments, ranked on training data**")
+        show(fig)
+        st.caption(f"Training data only (out-of-fold). On the unseen test the chosen model found {pct(pb['Fatal_recall'])} of Fatal "
+                   f"and {pct(pb['Serious_recall'])} of Serious, and was {pct(pb['Accuracy'])} accurate.")
+    with right:
+        st.markdown("**How the choice was made**")
+        glass(st, "1", "Tune the weights", "For every experiment, the Fatal and Serious weights that give the best utility on training data. "
+                                           "There is no accuracy floor.")
+        glass(st, "2", "Score it", f"Utility = {1 - a_:g} × balanced score (macro F1) + {a_:g} × Fatal F{b_:g}. F{b_:g} rewards finding "
+                                   "Fatal collisions but drops when many Fatal alerts are false, so flagging everything does not pay.")
+        glass(st, "3", "Pick the highest", f"{html.escape(best_model)} · {html.escape(best_method.lower())} scored <b>{u_best:.3f}</b> "
+                                           f"on training data and was chosen before the test set was used.")
+        st.caption(f"α = {a_:g} and β = {b_:g} are my own design settings, fixed before the test set was used. They are not a published "
+                   "standard. The 'Is it reliable?' box at the bottom shows what other β values would change.")
+    with st.expander(f"See the same {N} on the unseen test set"):
+        _test_grid()
+
+
+def experiment_grid():
+    return experiment_grid_utility() if UTILITY_MODE else experiment_grid_floors()
 
 
 def errors_row():
@@ -1995,8 +2136,19 @@ def drivers_row():
 def evidence_expanders():
     """Extra evidence for questions. Collapsed, so the main page stays short."""
     fl, gap = data.get("floor"), data.get("gap")
-    with st.expander("Is it reliable? Accuracy floors, over-fitting and the decision rule"):
-        if fl is not None and len(fl):
+    with st.expander("Is it reliable? " + ("Fatal weighting, over-fitting and the decision rule" if UTILITY_MODE
+                                           else "Accuracy floors, over-fitting and the decision rule")):
+        if fl is not None and len(fl) and "Fatal F-beta" in fl.columns:
+            f = fl.copy()
+            f["Beta"] = f["Fatal F-beta"].astype(float).map(lambda v: f"β = {v:g}")
+            want = [c_ for c_ in ("OOF accuracy", "OOF Fatal recall", "OOF Fatal precision", "OOF Serious recall") if c_ in f.columns]
+            m = f.melt(id_vars="Beta", value_vars=want, var_name="Score", value_name="Value")
+            m["Score"] = m["Score"].map({"OOF accuracy": "Accuracy", "OOF Fatal recall": "Fatal found",
+                                         "OOF Fatal precision": "Real among Fatal alerts", "OOF Serious recall": "Serious found"})
+            st.markdown("**What the Fatal weighting (β) trades away** (training data, out-of-fold)")
+            show(style(px.bar(m, x="Beta", y="Value", color="Score", barmode="group", color_discrete_sequence=[GREY, RED, BLUE, ORANGE])
+                       .update_yaxes(tickformat=".0%", title=None).update_xaxes(title="Fatal F-beta used to score the weights"), 300))
+        elif fl is not None and len(fl):
             f = fl.copy()
             f["Floor"] = f["Accuracy floor"].astype(float).map(lambda v: f"{v:.0%}")
             m = f.melt(id_vars="Floor", value_vars=["OOF accuracy", "OOF Fatal recall", "OOF Serious recall"], var_name="Score", value_name="Value")
@@ -2022,17 +2174,24 @@ def evidence_expanders():
                     "The weights were found on training data only.")
         if all(x is None for x in (fl, gap)):
             callout("<b>More detail is available.</b> Copy " + ", ".join(f"<code>{n}</code>" for n in (FILE_FLOOR, FILE_GAP))
-                    + " into the data folder to see the accuracy-floor trade-off and the over-fitting check.", warn=True)
+                    + " into the data folder to see the decision-rule trade-off and the over-fitting check.", warn=True)
     with st.expander("Every combination that was tried (training data)"):
         r = RULE_ALL.head(8).copy()
         r["Option"] = r["Model"] + " · " + r["Method"]
-        r["Passed the limits"] = r["Eligible"].map({True: "Yes", False: "No"})
         r.index = [f"{i + 1}" + (" ★" if i == 0 else "") for i in range(len(r))]
         r.index.name = "Rank"
-        tab = r[["Option", "Accuracy", "Serious_recall", "Passed the limits", "Fatal_recall"]].rename(
-            columns={"Serious_recall": "Serious found", "Fatal_recall": "Fatal found"})
-        html_table(tab, {"Accuracy": "{:.1%}", "Serious found": "{:.1%}", "Fatal found": "{:.1%}"})
-        st.caption("Training data only. ★ = selected. The top two are very close.")
+        if UTILITY_MODE:
+            tab = r[["Option", "Utility", "Macro_F1", "Fatal_recall", "Fatal_precision", "Accuracy"]].rename(
+                columns={"Macro_F1": "Balanced score (F1)", "Fatal_recall": "Fatal found", "Fatal_precision": "Real among Fatal alerts"})
+            html_table(tab, {"Utility": "{:.3f}", "Balanced score (F1)": "{:.1%}", "Fatal found": "{:.1%}",
+                             "Real among Fatal alerts": "{:.1%}", "Accuracy": "{:.1%}"})
+            st.caption("Training data only. ★ = selected (highest utility). The best few are close, so the order between them is not certain.")
+        else:
+            r["Passed the limits"] = r["Eligible"].map({True: "Yes", False: "No"})
+            tab = r[["Option", "Accuracy", "Serious_recall", "Passed the limits", "Fatal_recall"]].rename(
+                columns={"Serious_recall": "Serious found", "Fatal_recall": "Fatal found"})
+            html_table(tab, {"Accuracy": "{:.1%}", "Serious found": "{:.1%}", "Fatal found": "{:.1%}"})
+            st.caption("Training data only. ★ = selected. The top two are very close.")
     fs_ = data.get("fs")
     if fs_ is not None and {"Feature", "RF_Importance", "Selected"} <= set(fs_.columns):
         with st.expander("How the predictors were chosen (feature selection, Chapter 3.6.4)"):
@@ -2056,7 +2215,7 @@ def model_page():
              "How the final model scored on collisions it had never seen, and what to watch out for.")
         section("The result", None, n="1")
         result_cards()
-        section("Which of the 15 experiments?", None, n="2")
+        section(f"Which of the {len(RULE_ALL)} experiments?", None, n="2")
         experiment_grid()
         section("Where it is right and wrong", None, n="3")
         errors_row()
