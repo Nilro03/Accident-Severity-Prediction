@@ -1,35 +1,15 @@
 """
-AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v6.1 Cloud Lite: memory-efficient deployment with original animations)
-3 pages: Dashboard, Predict, Model  (page order and names unchanged from v4)
-
-FYP: collision-severity classification (Slight / Serious / Fatal) on recorded STATS19 collisions, supporting SDG 3.6 / SDG 11.2.
-
-Run:  streamlit run app.py
-Recommended Streamlit 1.54.0 for deferred CSV downloads; older versions retain a two-click export fallback.
-
-Folder layout (everything the notebook exported goes in ONE folder, either  data/  next to app.py,
-the folder of app.py itself, or the folder named in the environment variable STATS19_DIR):
-    app.py
-    stats19_models.py             (written by the notebook: the saved model needs it; keep it next to app.py)
-    requirements.txt
-    STATS19_Streamlit_Cleaned_500K.csv        } needed by every page (the older ..._150K.csv name is still accepted)
-    STATS19_Streamlit_Test_Predictions.csv    }   (section 14 of the notebook exports the predictions of the FINAL model)
-    STATS19_v6_All_Results.csv                }   (written by section 13b of the notebook)
-    STATS19_Balancing_Summary.csv             optional (Model page)
-    STATS19_Feature_Importance.csv            optional (Model page)
-    STATS19_Final_Model_Floors.csv            optional (Model page: what the Fatal F-beta setting of the decision rule trades away)
-    STATS19_CV_vs_Test_Gap.csv                optional (Model page; worked out from the results file if it is missing)
-    STATS19_Best_Model.joblib                 } needed by Predict
-    STATS19_Streamlit_Model_Settings.json     }   (both exported by section 14)
-    STATS19_Model_<Name>.joblib               optional, one per model (extra notebook cell 14b): lets the Predict page switch models
-
-The dashboard follows the FINAL model chosen at the end of the notebook (section 13, exported in section 14). Nothing about the model is
-hard-coded: name, balancing option, decision-rule weights, the selection rule and the list of predictors are read from the exported files.
-Only the three models of Chapter 3 (Random Forest, LightGBM, CatBoost) are shown; any other model in the exported files (for example an extra
-XGBoost run) is ignored. Needs: streamlit, pandas, numpy, plotly, scikit-learn, imbalanced-learn, lightgbm, catboost, xgboost, joblib.
-
-THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings > Theme.
-The dashboard follows it automatically. Do NOT add a [theme] section to .streamlit/config.toml.
+AccidentIQ — FYP presentation edition v7.
+Navigation: Dashboard → Model → Predict.
+Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
+and A2 exhibition poster, not recomputed results or simulated records.
+Dashboard and Model summaries open without the exported CSVs. Live exploration
+and real CatBoost prediction still require the matching original notebook exports.
+Run: streamlit run app.py
+Keep stats19_models.py and requirements.txt from the training environment.
+Put notebook exports in data/ beside app.py (or STATS19_DIR).
+CSV and gzip-compressed CSV (.csv.gz) are supported.
+The prediction engine uses only the actual fitted final CatBoost model.
 """
 import html
 import gc
@@ -85,9 +65,42 @@ NEUTRAL = "rgba(128,128,128,.18)"       # tracks / land / grid: a translucent gr
 ACCENT_SCALE = [[0, "rgba(242,169,0,.08)"], [1, ACCENT]]                       # low = almost transparent
 HEAT_SCALE = [[0, "rgba(245,158,11,.08)"], [0.55, ORANGE], [1, RED]]
 
-# The three models of Chapter 3. Anything else in the exported files (e.g. an extra XGBoost run) is ignored by the whole app.
+# The three models evaluated in the project. Other exported models are excluded.
 MODEL_ORDER = ["Random Forest", "LightGBM", "CatBoost"]
 CVS, TES = "CV (out-of-fold)", "Test"            # values of the "Set" column in STATS19_v6_All_Results.csv
+
+# Reported FYP results (thesis Table 4.2/4.5/4.6/4.7/4.8 and exhibition poster).
+# These are summaries of the study; they are not a substitute dataset for prediction.
+REPORT_COUNTS = {"Fatal": 6632, "Serious": 82020, "Slight": 411348}
+REPORT_TOP_UTILITY = [
+    ("CatBoost", "No balancing", 0.312),
+    ("CatBoost", "SMOTE", 0.306),
+    ("Random Forest", "Class weights", 0.301),
+]
+REPORT_TEST_ROWS = [
+    ("Random Forest", "No balancing", .422, .426),
+    ("Random Forest", "Class weights", .420, .424),
+    ("Random Forest", "RUS + SMOTENC", .413, .414),
+    ("Random Forest", "SMOTE", .408, .397),
+    ("Random Forest", "Borderline-SMOTE", .408, .396),
+    ("LightGBM", "No balancing", .408, .409),
+    ("LightGBM", "Class weights", .417, .377),
+    ("LightGBM", "RUS + SMOTENC", .419, .423),
+    ("LightGBM", "SMOTE", .411, .398),
+    ("LightGBM", "Borderline-SMOTE", .413, .402),
+    ("CatBoost", "No balancing", .432, .440),
+    ("CatBoost", "Class weights", .422, .382),
+    ("CatBoost", "RUS + SMOTENC", .415, .426),
+    ("CatBoost", "SMOTE", .428, .430),
+    ("CatBoost", "Borderline-SMOTE", .420, .421),
+]
+REPORT_FACTORS = [
+    ("Pedestrian involvement", .045),
+    ("Motorcycles involved", .040),
+    ("Number of vehicles", .029),
+]
+REPORT_WEIGHTS = (20.38, 3.25, 1.00)
+REPORT_CONFUSION = [[33, 31, 36], [9, 37, 53], [4, 15, 81]]
 
 # Short plain-language explanations shown as "?" tooltips
 HELP = {
@@ -936,9 +949,9 @@ def data_settings():
 
 
 # ================================================================= data
-FILE_ACC = "STATS19_Streamlit_Cleaned_500K.csv"
-FILE_PRED = "STATS19_Streamlit_Test_Predictions.csv"
-FILE_RES = "STATS19_v6_All_Results.csv"
+FILE_ACC = PRIMARY_ACC = "STATS19_Streamlit_Cleaned_500K.csv"
+FILE_PRED = PRIMARY_PRED = "STATS19_Streamlit_Test_Predictions.csv"
+FILE_RES = PRIMARY_RES = "STATS19_v6_All_Results.csv"
 FILE_BAL = "STATS19_Balancing_Summary.csv"
 FILE_IMP = "STATS19_Feature_Importance.csv"
 FILE_FLOOR = "STATS19_Final_Model_Floors.csv"
@@ -957,10 +970,8 @@ def default_folder():
 st.session_state.setdefault("folder", default_folder())
 folder = st.session_state["folder"]
 
-if not Path(folder).exists():
-    st.error(f"Folder '{folder}' not found. Copy the notebook's exported files into it, or change the folder below.")
-    data_settings()
-    st.stop()
+# The published presentation summary works even without a data folder.
+# Live features report missing exports only after the user opts in.
 
 
 # The full dashboard frame is shared between sessions, not copied on every rerun.
@@ -976,7 +987,7 @@ MAP_HEAT_LIMIT = 10_000
 @st.cache_data(max_entries=12, show_spinner=False)
 def read(name, folder, stamp, clean=True):
     """Small notebook result tables only; large CSVs use projected reads below."""
-    return pd.read_csv(Path(folder) / name, low_memory=False,
+    return csv_read(Path(folder) / name, low_memory=False,
                        usecols=(lambda c: not c.startswith("Unnamed")) if clean else None)
 
 
@@ -985,15 +996,85 @@ def read_json(name, folder, stamp):
     return json.loads((Path(folder) / name).read_text(encoding="utf-8"))
 
 
-def _first_existing(*names):
-    for n_ in names:
-        if (Path(folder) / n_).exists():
-            return n_
-    return names[0]
+class ExportReadError(Exception):
+    """Readable, file-specific notebook-export error."""
 
 
-FILE_ACC = _first_existing(FILE_ACC, "STATS19_Streamlit_Cleaned_150K.csv")
-FILE_RES = _first_existing(FILE_RES, "STATS19_All_15_Experiments.csv")
+def csv_read(path, **kwargs):
+    """Read CSV or gzip CSV, with a specific diagnostic rather than a redacted traceback."""
+    try:
+        return pd.read_csv(path, **kwargs)
+    except pd.errors.EmptyDataError as exc:
+        raise ExportReadError(f"{Path(path).name}: empty CSV or no readable column header.") from exc
+    except (pd.errors.ParserError, UnicodeError, OSError, EOFError, ValueError) as exc:
+        raise ExportReadError(f"{Path(path).name}: could not read the CSV ({type(exc).__name__}). Re-export and replace the file.") from exc
+
+
+@st.cache_data(max_entries=16, show_spinner=False)
+def csv_export_issue(folder, name, version, required_columns=()):
+    """Check a file signature, header and one row only; never load the full file here."""
+    path = Path(folder) / name
+    try:
+        if path.stat().st_size == 0:
+            return "is empty (0 bytes)"
+        with path.open("rb") as file:
+            prefix = file.read(256)
+        if prefix.startswith(b"version https://git-lfs.github.com/spec/"):
+            return "contains a Git LFS pointer instead of the actual CSV data"
+        if not prefix.strip():
+            # A whitespace-only prefix is not itself proof of an empty file.
+            # Pandas below decides whether there is a real header and a data row.
+            pass
+        first = csv_read(path, nrows=1)
+        missing = sorted(set(required_columns) - set(first.columns))
+        if missing:
+            return "has missing required column(s): " + ", ".join(missing)
+        if first.empty:
+            return "contains only a header and no data rows"
+        if "Actual_Severity" in required_columns and not any(c.endswith("_Predicted") for c in first.columns):
+            return "does not contain a predicted-severity column"
+        return None
+    except ExportReadError as exc:
+        return str(exc).split(": ", 1)[-1]
+    except OSError:
+        return "cannot be opened"
+
+
+def export_candidates(*names):
+    """Prefer the original CSV, then the equivalent gzip-compressed export."""
+    return tuple(candidate for name in names for candidate in (name, name + ".gz"))
+
+
+def select_export(names, required_columns, description):
+    """Find the first usable export, without masking missing or corrupt files."""
+    problems = []
+    for name in names:
+        path = Path(folder) / name
+        if not path.is_file():
+            problems.append(f"{name}: not found")
+            continue
+        try:
+            issue = csv_export_issue(folder, name, stamp(name), tuple(required_columns))
+        except OSError:
+            issue = "cannot be accessed"
+        if issue:
+            problems.append(f"{name}: {issue}")
+            continue
+        if problems and not name.endswith(".gz"):
+            st.warning(f"Using {name} for {description} because the preferred export is unavailable. "
+                       + ("The dashboard counts and predictor defaults reflect this alternative dataset; exported test metrics are unchanged."
+                          if "150K" in name else "Verify it is the intended notebook export."))
+        elif "150K" in name:
+            st.warning(f"Using {name}, the older 150K collision export. Dashboard counts and predictor defaults reflect that dataset, not the 500K export.")
+        return name
+    st.error(f"Cannot load {description}. The application files exist in the repository, but the required CSV export is missing or invalid.")
+    st.markdown("**Files checked:**")
+    for problem in problems:
+        st.markdown(f"- {problem}")
+    st.info("Re-export the original file from your notebook, verify it has a header and data rows, then commit the actual CSV (or .csv.gz) to your GitHub data folder and reboot the app.")
+    return None
+
+
 OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("floor", FILE_FLOOR),
             ("gap", FILE_GAP), ("fs", FILE_FS)]
 
@@ -1009,7 +1090,7 @@ def compact_csv(path, columns):
     Keep floating-point precision so prediction inputs, coordinates and metrics are unchanged.
     The string identifier is preserved exactly as written in the export.
     """
-    df = pd.read_csv(path, usecols=lambda c: c in columns, low_memory=False,
+    df = csv_read(path, usecols=lambda c: c in columns, low_memory=False,
                      dtype={"collision_index": str} if "collision_index" in columns else None)
     for c in df.columns:
         if pd.api.types.is_integer_dtype(df[c]):
@@ -1019,7 +1100,12 @@ def compact_csv(path, columns):
 
 def collision_frame(path, columns):
     df = compact_csv(path, set(columns) | {"collision_severity"})
-    df["Severity"] = pd.to_numeric(df.pop("collision_severity"), errors="coerce").astype(int)
+    if "collision_severity" not in df or df.empty:
+        raise ExportReadError(f"{Path(path).name}: no collision records or missing collision_severity.")
+    severity = pd.to_numeric(df.pop("collision_severity"), errors="coerce")
+    if not severity.isin([1, 2, 3]).all():
+        raise ExportReadError(f"{Path(path).name}: invalid collision_severity values. Expected 1, 2 or 3.")
+    df["Severity"] = severity.astype(int)
     df["Severity"] = pd.to_numeric(df["Severity"], downcast="integer")
     if "Hour" in df:
         df["Hour"] = pd.to_numeric(pd.to_numeric(df["Hour"], errors="coerce").fillna(0).astype(int), downcast="integer")
@@ -1051,8 +1137,8 @@ def prediction_records(folder, name, version):
     No timestamp parsing or collision-index merge: neither is used in the current pages.
     """
     path = Path(folder) / name
-    header = pd.read_csv(path, nrows=0).columns
-    meta = pd.read_csv(path, nrows=1, usecols=lambda c: c in {"Best_Model", "Best_Balancing"})
+    header = csv_read(path, nrows=0).columns
+    meta = csv_read(path, nrows=1, usecols=lambda c: c in {"Best_Model", "Best_Balancing"})
     cols = {c for c in header if c.endswith("_Predicted")} | {"Actual_Severity"}
     return compact_csv(path, cols), meta
 
@@ -1098,14 +1184,32 @@ def has(col):
 
 
 def init_page(page):
+    """Fail gracefully when a required export is corrupted or missing."""
+    try:
+        return _init_page(page)
+    except ExportReadError as exc:
+        st.error(str(exc))
+        st.info("Replace that file with the original complete notebook export and reboot the app. No statistics or predictions have been fabricated.")
+        return False
+
+
+def _init_page(page):
     """Prepare only what the requested page uses; model weights are Predict-only."""
     global data, SETTINGS, acc, pred, res, imp, T, CT, MODELS, ACC_FLOOR, SERIOUS_FLOOR
     global UTILITY_MODE, UTIL_ALPHA, UTIL_BETA, RULE_ALL, BESTM, best_model, best_method
     global pb, pcv, SHARE_SLIGHT, BASE_ACC, BASE_F1, BASE_RECALL, YEARS, severity_rates
-    required = [FILE_ACC, FILE_PRED, FILE_RES]
-    missing = [n for n in required if not (Path(folder) / n).is_file()]
-    if missing:
-        st.error("Missing notebook exports: " + ", ".join(missing) + ". Copy them into the data folder.")
+    global FILE_ACC, FILE_PRED, FILE_RES
+    FILE_ACC = select_export(export_candidates(PRIMARY_ACC, "STATS19_Streamlit_Cleaned_150K.csv"),
+                             ("collision_index", "collision_severity", "Hour", "day_of_week"), "collision dataset")
+    if FILE_ACC is None:
+        return False
+    FILE_PRED = select_export(export_candidates(PRIMARY_PRED), ("Actual_Severity",), "test predictions")
+    if FILE_PRED is None:
+        return False
+    FILE_RES = select_export(export_candidates(PRIMARY_RES, "STATS19_All_15_Experiments.csv"),
+                             ("Set", "Rule", "Model", "Method", "Accuracy", "Macro_F1", "Fatal_recall", "Serious_recall", "Fatal_precision"),
+                             "research results")
+    if FILE_RES is None:
         return False
     data = {}
     with loading("Reading notebook exports…", "Loading only the data needed for this page"):
@@ -1123,8 +1227,18 @@ def init_page(page):
         elif page == "model":
             severity_rates = severity_distribution(folder, FILE_ACC, stamp(FILE_ACC))
             for key, name in OPTIONAL:
-                if (Path(folder) / name).exists():
-                    data[key] = read(name, folder, stamp(name), clean=(key != "bal"))
+                for candidate in export_candidates(name):
+                    if not (Path(folder) / candidate).is_file():
+                        continue
+                    issue = csv_export_issue(folder, candidate, stamp(candidate))
+                    if issue:
+                        st.warning(f"Optional export {candidate}: {issue}. Skipping this evidence file.")
+                        continue
+                    try:
+                        data[key] = read(candidate, folder, stamp(candidate), clean=(key != "bal"))
+                        break
+                    except ExportReadError as exc:
+                        st.warning(str(exc))
         imp = data.get("imp")
         if pred.empty:
             st.error("The test-predictions export is empty. Re-export it from the notebook.")
@@ -1132,8 +1246,11 @@ def init_page(page):
     # ---- model scores: 3 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
     T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
     CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
-    MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]       # other models in the files (e.g. XGBoost) are ignored
+    MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]       # exclude unrelated exported experiments
     T, CT = T[T["Model"].isin(MODELS)], CT[CT["Model"].isin(MODELS)]
+    if CT.empty or T.empty:
+        st.error("The research export does not contain tuned training and test results for the three project algorithms. Re-export the final notebook results.")
+        return False
 
 
     # Selection rule: read from the exported settings. New notebook: highest out-of-fold UTILITY (no accuracy floor).
@@ -1173,6 +1290,15 @@ def init_page(page):
     best_method = str(meta["Best_Balancing"].iloc[0]) if "Best_Balancing" in meta else BESTM.get(best_model, "")
 
 
+    if page in ("predict", "model") and (best_model.strip().casefold() != "catboost" or best_method.strip().casefold() != "no balancing"):
+        st.error("The current exported final model does not match the FYP-selected CatBoost (no balancing). "
+                 "Re-export the final CatBoost model, test predictions, and model settings together from your notebook. "
+                 "The app will not relabel another trained model as CatBoost.")
+        return False
+
+    if T[(T["Model"] == best_model) & (T["Method"] == best_method)].empty or CT[(CT["Model"] == best_model) & (CT["Method"] == best_method)].empty:
+        st.error("The final model metadata and experiment results do not match. Re-export them together.")
+        return False
     pb = pick_row(T, best_model, best_method)         # FINAL model on the unseen test set
     pcv = pick_row(CT, best_model, best_method)       # FINAL model on the out-of-fold training data
 
@@ -1199,7 +1325,7 @@ def rule_table(df):
             d[c_] = pd.to_numeric(d[c_], errors="coerce")
     if UTILITY_MODE:
         d["Eligible"] = True
-        keys = [c_ for c_ in ("Utility", "Macro_F1", "Fatal_recall", "MCC") if c_ in d.columns]
+        keys = [c_ for c_ in ("Utility", "Macro_F1", "Fatal_recall") if c_ in d.columns]
         return d.sort_values(keys, ascending=False).reset_index(drop=True)
     d["Eligible"] = (d["Accuracy"] >= ACC_FLOOR - 1e-9) & (d["Serious_recall"] >= SERIOUS_FLOOR - 1e-9)
     return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1", "Fatal_precision"], ascending=False).reset_index(drop=True)
@@ -1379,7 +1505,8 @@ def feature_widgets(prefix, cols, settings, skip=()):
                                                       and features[c]["binary"]])
     vals = {}
     todo = [f for f in cols if f not in TIME_FEATS and f not in skip and f not in ENGINEERED_RAW]
-    groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
+    ordered_groups = sorted(GROUPS, key=lambda pair: (pair[0] != "Who is involved",))
+    groups = [(t, [f for f in fs if f in todo]) for t, fs in ordered_groups]
     groups.append(("Other details", [f for f in todo if all(f not in fs for _, fs in GROUPS)]))
     shown = [(t_, fs) for t_, fs in groups if fs]
     if not shown:
@@ -1701,90 +1828,122 @@ def key_point(text, ch=None):
 
 
 
+def report_severity_chart():
+    fig = go.Figure(go.Pie(labels=list(REPORT_COUNTS), values=list(REPORT_COUNTS.values()),
+                          hole=.62, sort=False, direction="clockwise",
+                          marker=dict(colors=[SEV_COLOR[k] for k in REPORT_COUNTS]),
+                          textinfo="percent", textposition="inside",
+                          hovertemplate="%{label}: %{value:,} (%{percent})<extra></extra>"))
+    fig.add_annotation(x=.5, y=.5, text="<b>500,000</b><br>Collisions", showarrow=False, font=dict(size=17))
+    style(fig, 320)
+    fig.update_layout(showlegend=True, legend=dict(orientation="h", y=-.05),
+                      margin=dict(l=15, r=15, t=15, b=54))
+    return fig
+
+
+def report_factors_chart():
+    rows = pd.DataFrame(REPORT_FACTORS, columns=["Predictor", "Importance"])
+    fig = go.Figure(go.Bar(x=rows["Importance"], y=rows["Predictor"],
+                          orientation="h", marker_color=[ACCENT, CYAN, CYAN],
+                          text=[f"{v:.3f}" for v in rows["Importance"]], textposition="outside",
+                          hovertemplate="%{y}<br>Approx. macro F1 decrease: %{x:.3f}<extra></extra>"))
+    fig.update_yaxes(autorange="reversed", title=None, automargin=True)
+    fig.update_xaxes(title="Decrease in macro F1 when shuffled", range=[0,.055], tickformat=".3f")
+    fig.update_layout(showlegend=False)
+    return style(fig, 320)
+
+
 def overview():
-    if not init_page("dashboard"):
-        return
+    """Default presentation summary: no CSVs and no trained model need to be loaded."""
     with keyed("page_overview"):
-        hero("Dashboard", "What the collision data shows",
-             "Every collision ends as Slight, Serious or Fatal. Start with the summary, then the severity mix, the map and the trend.",
-             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra=scene_html())
-        with st.expander("Filters (optional) · the cards, charts and map below follow them", expanded=False):
-            f = dashboard_filters()
-        if f is None:
-            st.warning("No collisions match the filters. Open **Filters** and remove one.")
-            return
-        filtered = len(f) < len(acc)
-
-        # ---- 4 cards: the data, then the model's headline result
-        overall, scen = (acc["Severity"] <= 2).mean(), (f["Severity"] <= 2).mean()
+        hero("Dashboard", "Traffic accident severity prediction",
+             "Explore the imbalance problem, identify important predictors and classify recorded collisions using machine learning.",
+             chips=["UK STATS19 · 2006–2025", "500,000 collisions", "FYP · RO1–RO3"], extra=scene_html())
+        st.caption("Reported study figures • FYP thesis, Chapters 3–4 and A2 exhibition poster.")
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Collisions", f"{len(f):,}", f"{len(f) / len(acc):.1%} of all" if filtered else None, delta_color="off",
-                  help=f"Random sample of DfT STATS19 records, {YEARS[0]}–{YEARS[1]}.")
-        k2.metric("Fatal or Serious", pct(scen), f"{(scen - overall) * 100:+.1f} pts vs all" if filtered else None,
-                  delta_color="inverse", help="Share of collisions recorded as Fatal or Serious. Red = higher than average.")
-        k3.metric("Model balanced score (F1)", pct(pb["Macro_F1"]), f"{(pb['Macro_F1'] - BASE_F1) * 100:+.0f} pts vs always Slight",
-                  help=f"{best_model} on the unseen test set. " + HELP["f1"])
-        k4.metric("Fatal collisions caught", pct(pb["Fatal_recall"]), f"+{pb['Fatal_recall'] * 100:.0f} pts vs always Slight",
-                  delta_color="off", help="Share of real Fatal collisions in the test set that the model flagged.")
-
-        # ---- 1. severity mix | riskiest conditions
-        section("Severity and conditions", None, n="1")
-        fs_, ss_ = float((f["Severity"] == 1).mean()), float((f["Severity"] == 2).mean())
-        key_point(f"Only <b>{fs_:.1%}</b> of these collisions are Fatal and <b>{ss_:.0%}</b> Serious, so Slight dominates. "
-                  "This is the class imbalance the project has to handle.", "3.5 · 3.7")
-        dims = [d_ for d_, c_ in BAR_DIMS.items() if has(c_.replace("_label", ""))]
-        if dims:
-            dim = st.radio("Compare the right-hand chart by", dims, horizontal=True, key="ov_dim")
-        pie_box, bar_box = panel_pair([1, 1], 450)
-        with pie_box:
-            st.markdown("**How severe are the collisions?**")
-            show(severity_pie(f, 330))
-            st.caption("Fatal = someone died · Serious = serious injury · Slight = slight injury")
-        with bar_box:
-            if dims:
-                st.markdown(f"**Which {dim.lower()} is the riskiest?**")
-                fig_bar, tab_bar = severity_by_category(f, dim, height=330, avg=scen)
-                if fig_bar is not None:
-                    show(fig_bar)
-                    st.caption("Share of collisions that were Serious or Fatal. The dashed line is the average.")
-                else:
-                    st.info("Too few collisions in each group to compare. Widen the filters.")
-
-        # ---- 2. map | trend (side by side)
-        section("Where and when", None, n="2")
-        key_point("The map shows a capped sample of matching collision locations (colour = severity); the trend uses every matching record. "
-                  "They are the visual modules listed in Chapter 3.10.", "3.10")
-        left, right = panel_pair([1, 1], 700)
+        k1.metric("Collisions analysed", "500,000")
+        k2.metric("Predictors", "25")
+        k3.metric("Models compared", "3")
+        k4.metric("Experiments", "15", help="Three models × five imbalance options.")
+        section("Why severity is difficult to predict", None, n="1")
+        left, right = panel_pair([1,1])
         with left:
-            if True:
-                st.markdown("**Where collisions were recorded** · colour = severity")
-                mode = st.radio("Map style", ["Points", "Heat map"], horizontal=True)
-                uk_map(f, mode, height=440)
-                if mode == "Heat map":
-                    st.caption("Brighter areas = higher collision density in the displayed sample.")
+            st.markdown("**Collision severity distribution**")
+            show(report_severity_chart())
+            st.caption("Slight 82.27% · Serious 16.40% · Fatal 1.33%. Source: thesis severity distribution.")
         with right:
-            if True:
-                st.markdown("**When collisions happen**")
-                by, measure = trend_controls(st, "ov_trend")
-                if by:
-                    show(trend_chart(f, by, measure, height=440))
-                    st.caption("The Serious share rises while the Fatal share stays flat; this probably reflects changes in how injuries are recorded."
-                               if (by == "Year" and measure == "Severity share" and not filtered) else "Use the two switches above to change the period and the measure.")
+            st.markdown("**Top 3 severity predictors · RO1**")
+            show(report_factors_chart())
+            st.caption("Approximate permutation importance from the final CatBoost model. Importance indicates model reliance, not causation.")
+        key_point("Most collisions are Slight; a model that always says Slight can be accurate while missing every Fatal and Serious collision.")
+        section("Research methodology", None, n="2")
+        for box, number, label, detail in zip(st.columns(5), ["1","2","3","4","5"],
+                      ["Collect","Prepare","Balance","Develop","Evaluate"],
+                      ["UK STATS19, 2006–2025","Clean, link, select 25 predictors","5 options; training folds only",
+                       "Random Forest, LightGBM, CatBoost","80:20 split; 100,000 unseen test cases"]):
+            glass(box,number,label,detail)
+        st.caption("CRISP-DM approach • thesis Chapter 3.")
+        section("Explore collision patterns", "Optional live data dashboard", n="3")
+        if st.checkbox("Open interactive map, charts and filters", key="show_live_dashboard"):
+            live_dashboard()
+        else:
+            st.caption("Open this when you want to explore the original collision records. The research summary above opens without the dataset.")
 
-        keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
-                            "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
-                            "latitude", "longitude") if c in f.columns]
-        # Generate CSV only on demand rather than on every filter change.
-        # The fallback also avoids eager serialization on earlier Streamlit versions.
-        version = tuple(int(x) for x in st.__version__.split(".")[:2])
-        if version >= (1, 54):
-            st.download_button("Download the matching collisions (CSV)",
-                               data=lambda: f[keep].to_csv(index=False).encode("utf-8"),
-                               file_name="accidentiq_filtered_collisions.csv", mime="text/csv",
-                               on_click="ignore")
-        elif st.button("Prepare matching collisions CSV"):
-            st.download_button("Download CSV", f[keep].to_csv(index=False).encode("utf-8"),
-                               "accidentiq_filtered_collisions.csv", "text/csv", on_click="ignore")
+
+def live_dashboard():
+    """Load the original collision dataset only when requested."""
+    global FILE_ACC, acc, YEARS
+    name = select_export(export_candidates(PRIMARY_ACC, "STATS19_Streamlit_Cleaned_150K.csv"),
+                         ("collision_index", "collision_severity", "Hour", "day_of_week"), "collision dataset")
+    if name is None:
+        return
+    FILE_ACC = name
+    try:
+        with loading("Loading collision records…", "Reading the selected columns only"):
+            acc = dashboard_frame(folder, name, stamp(name))
+    except ExportReadError as exc:
+        st.error(str(exc))
+        return
+    YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") and acc["Year"].notna().any() else ("?", "?")
+    st.caption(f"Live dataset: {name} · {len(acc):,} records. Figures below follow the filters; the reported research figures above do not.")
+    with st.expander("Filter collisions", expanded=False):
+        f = dashboard_filters()
+    if f is None:
+        return
+    a,b,c,d = st.columns(4)
+    a.metric("Matching collisions", f"{len(f):,}")
+    b.metric("Fatal", f"{(f['Severity']==1).mean():.2%}")
+    c.metric("Serious", f"{(f['Severity']==2).mean():.2%}")
+    d.metric("Slight", f"{(f['Severity']==3).mean():.2%}")
+    left,right = panel_pair([1,1])
+    with left:
+        st.markdown("**Where collisions occur**")
+        mode = st.radio("Map style", ["Points","Heat map"], horizontal=True)
+        uk_map(f,mode,height=410)
+    with right:
+        st.markdown("**When collisions occur**")
+        by, measure = trend_controls(st,"ov_trend")
+        if by:
+            show(trend_chart(f,by,measure,height=410))
+    dims = [d_ for d_,c_ in BAR_DIMS.items() if c_ in f.columns]
+    if dims:
+        dim = st.radio("Compare severity by",dims,horizontal=True,key="ov_dim")
+        fig, table = severity_by_category(f,dim,height=320,avg=(f["Severity"]<=2).mean())
+        if fig is not None:
+            show(fig)
+            st.caption("Serious or Fatal share within each category; dashed line = overall share.")
+        else:
+            st.info("Too few matching collisions to compare these categories.")
+    keep = [c for c in ("collision_index","Year","police_force_label","weather_conditions_label",
+                         "light_conditions_label","speed_limit","Hour","Weekday","Severity Label",
+                         "latitude","longitude") if c in f.columns]
+    version = tuple(int(x) for x in st.__version__.split(".")[:2])
+    if version >= (1,54):
+        st.download_button("Download matching collisions (CSV)",data=lambda: f[keep].to_csv(index=False).encode("utf-8"),
+                           file_name="accidentiq_filtered_collisions.csv",mime="text/csv",on_click="ignore")
+    elif st.button("Prepare matching collisions CSV"):
+        st.download_button("Download CSV", f[keep].to_csv(index=False).encode("utf-8"),
+                           "accidentiq_filtered_collisions.csv","text/csv",on_click="ignore")
 
 
 # ---------------------------------------------------------------- model switcher (Predict page)
@@ -1814,45 +1973,31 @@ def model_stats(name):
     return pick_row(T, name, method_of(name))
 
 
+def is_catboost_pipeline(pipe):
+    inner = getattr(pipe, "pipeline", pipe)
+    steps = getattr(inner, "steps", ())
+    estimator = steps[-1][1] if steps else inner
+    cls = type(estimator)
+    return cls.__module__.split(".")[0] == "catboost" or cls.__name__ == "CatBoostClassifier"
+
+
 def choose_model():
-    """Select and load only one model; return its name and fitted pipeline."""
-    card = st.empty()                                   # filled below, once the choice is known (shown above the picker)
-    avail = available_models()
-    options = [m for m in MODELS if m in avail] or [best_model]
-    pick = st.radio("Model used for the prediction", options, horizontal=True, key="pred_model",
-                    index=options.index(best_model) if best_model in options else 0,
-                    format_func=lambda n: f"{n}  ★ selected" if n == best_model else n,
-                    help="All three models learned from the same training data. Change the model to see how the result changes.")
-    missing = [m for m in MODELS if m not in avail]
-    if missing:
-        st.caption(f"Only the selected model is saved so far. To switch to {', '.join(missing)}, run the extra notebook cell 14b "
-                   "(it writes one .joblib file per model) and copy those files into the data folder.")
-    name = pick
+    """Load the actual final CatBoost only; never rename an unrelated estimator."""
     try:
-        with loading(f"Loading {name}…"):
-            file = avail.get(name, MODEL_FILE)
-            pipe = load_model_file(folder, file, stamp(file))
-    except Exception as e:
-        if name == best_model:
-            st.error(f"The selected model could not be loaded: {type(e).__name__}: {e}. Check stats19_models.py and the notebook library versions.")
-            return None
-        st.warning(f"{name} could not be loaded ({type(e).__name__}: {e}). Trying the selected model instead.")
-        name = best_model
-        try:
-            with loading(f"Loading {name}…"):
-                pipe = load_model_file(folder, MODEL_FILE, stamp(MODEL_FILE))
-        except Exception as fallback:
-            st.error(f"The selected model could not be loaded: {type(fallback).__name__}: {fallback}")
-            return None
-    is_best = name == best_model
-    badge = "Selected model" if is_best else "Alternative model"
-    sub = (f"{html.escape(method_of(name))} + decision rule"
-           + ("" if is_best else f" · selected by the rule: {html.escape(best_model)}"))
-    card.markdown(
-        f'<div class="bestm{"" if is_best else " alt"}"><div class="who"><span class="star">{"★" if is_best else "◆"}</span><div>'
-        f'<div class="nm">{html.escape(name)}<small>{badge}</small></div><div class="sub">{sub}</div></div></div>'
-        '</div>', unsafe_allow_html=True)
-    return name, pipe
+        with loading("Loading final CatBoost…", "No balancing · tuned decision rule"):
+            pipe = load_model_file(folder, MODEL_FILE, stamp(MODEL_FILE))
+    except Exception as exc:
+        st.error(f"Could not load the trained CatBoost model ({type(exc).__name__}). "
+                 "Check the final model export, stats19_models.py and package versions from your notebook.")
+        return None
+    if not is_catboost_pipeline(pipe):
+        st.error("The saved final model is not a recognisable CatBoost classifier. Export the actual trained CatBoost pipeline from the notebook.")
+        return None
+    st.markdown(
+        '<div class="bestm"><div class="who"><span class="star">★</span><div>'
+        '<div class="nm">CatBoost<small>Selected model</small></div>'
+        '<div class="sub">No balancing · tuned decision rule</div></div></div></div>', unsafe_allow_html=True)
+    return best_model, pipe
 
 
 def verdict_card(top, hi_score, base_fs):
@@ -1878,13 +2023,7 @@ def predict_tab(pipe, cols, vals, when, hour, model_name):
     verdict_card(top, hi_score, base_fs)
     st.markdown('<div class="pn-title">Score for each level</div>', unsafe_allow_html=True)
     score_bars(classes, proba, base, top)
-    _ms = model_stats(model_name)
-    _prec = _num(_ms.get("Fatal_precision"))
-    _alert = (f" On the unseen test set only about {_prec:.0%} of this model's Fatal alerts (about 1 in {max(1, round(1 / _prec))}) "
-              "were real Fatal collisions.") if _prec else ""
-    st.caption("These are scores, not real-world chances. Use them as a flag for review, not to decide a single case." + _alert)
-    callout(f"<b>Suggested response (decision support only):</b> {RESPONSE[top]}", warn=top <= 2)
-
+    st.caption("The saved tuned decision rule chooses the predicted class. Scores are model outputs, not real-world probabilities; use this only for recorded-collision classification, not emergency decisions.")
 
 def scenario_figure(x, y, base, title, xtitle, xticks=None):
     fig = go.Figure()
@@ -1927,50 +2066,79 @@ def whatif_tab(pipe, cols, vals, when, hour):
 
 
 def predictor():
-    if not init_page("predict"):
-        return
-    # Serialize model switching and prediction so another session cannot retain or replace
-    # an old model while this session is scoring it.
-    with model_slot()["lock"]:
-        predictor_content()
+    with keyed("page_predict"):
+        hero("Predict", "Predict collision severity with CatBoost",
+             "Enter the details of a recorded or hypothetical collision, run the selected model, and read the predicted severity.",
+             chips=["CatBoost", "No balancing", "Tuned decision rule"])
+        a,b,c=st.columns(3)
+        glass(a,"1","Enter details","Choose involvement, road, weather, location and time.")
+        glass(b,"2","Run CatBoost","The saved model and its tuned rule classify the collision.")
+        glass(c,"3","Read the result","Fatal, Serious or Slight, with model scores.")
+        st.caption("This is a classification demonstration of recorded collisions, not a forecast of future accidents.")
+        if not st.checkbox("Start live CatBoost prediction", key="start_live_prediction"):
+            return
+        if not init_page("predict"):
+            return
+        # The one-model lock prevents concurrent sessions switching or retaining extra weights.
+        with model_slot()["lock"]:
+            predictor_content()
 
 
 def predictor_content():
     global predict_profile
-    with keyed("page_predict"):
-        hero("What if", "Classify the severity of a collision",
-             "Describe a collision on the left. The model shows which severity level the details point to. "
-             "Driver, vehicle and pedestrian details are only known after a collision has been recorded, so this is a "
-             "what-if tool for recorded or imagined collisions, not an early warning.")
-        settings = load_for_page()
-        if settings is None:
+    settings = load_for_page()
+    if settings is None:
+        return
+    rule = settings.get("decision_rule") or {}
+    weights = rule.get("weights_fatal_serious_slight")
+    if weights is not None:
+        try:
+            if len(weights) != 3 or not np.allclose(np.asarray(weights,dtype=float), REPORT_WEIGHTS, atol=.015, rtol=0):
+                st.error("The decision-rule weights in the exported settings do not match the reported final CatBoost. Re-export the final model and matching settings together.")
+                return
+        except (ValueError, TypeError):
+            st.error("The exported decision-rule settings are not readable. Re-export the matching settings.")
             return
-        selected = choose_model()
-        if selected is None:
-            return
-        chosen, pipe = selected
-        cols = model_columns(pipe, settings)
+    selected = choose_model()
+    if selected is None:
+        return
+    chosen, pipe = selected
+    cols = model_columns(pipe, settings)
+    try:
         with st.spinner("Preparing input defaults…"):
             predict_profile = predictor_profile(folder, FILE_ACC, stamp(FILE_ACC), tuple(sorted(set(ui_columns(cols)))),
                                                 tuple(sorted(settings.get("categorical_options", {}))))
-        left, right = st.columns([2, 3], gap="large")
-        with left:
-            with st.container(border=True):
-                st.markdown('<div class="pn-title">1 · Describe the collision</div>', unsafe_allow_html=True)
-                c1, c2 = st.columns(2)
-                when = c1.date_input("Date", value=date.today(), key="pr_date")
-                hour = c2.slider("Hour of day", 0, 23, 17, help="0 = midnight, 17 = 5 pm", key="pr_hour")
-                vals = feature_widgets("pr", ui_columns(cols), settings)
-                if "Hotspot_Cluster" in cols:
-                    st.caption("The model also uses a location cluster. This page does not ask for coordinates, so it is set from the "
-                               "police force area and the urban or rural choice (the most common cluster there in the data).")
-        with right:
-            st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
-            view = st.radio("Result view", ["Prediction", "What if: day and year"], horizontal=True, label_visibility="collapsed")
-            if view == "Prediction":
-                predict_tab(pipe, cols, vals, when, hour, chosen)
-            else:
-                whatif_tab(pipe, cols, vals, when, hour)
+    except ExportReadError as exc:
+        st.error(str(exc))
+        return
+    left,right=st.columns([2,3],gap="large")
+    with left:
+        with st.form("catboost_inputs"):
+            st.markdown("**Collision details**")
+            st.caption("Start with Involved (pedestrian, motorcycles, vehicles); change other groups if needed.")
+            c1,c2=st.columns(2)
+            when=c1.date_input("Date",value=date.today(),key="pr_date")
+            hour=c2.slider("Hour of day",0,23,17,key="pr_hour")
+            vals=feature_widgets("pr",ui_columns(cols),settings)
+            if "Hotspot_Cluster" in cols:
+                st.caption("Location cluster is estimated from the selected police force and urban/rural area.")
+            submitted=st.form_submit_button("Run prediction",type="primary",use_container_width=True)
+    token=(folder,FILE_ACC,stamp(FILE_ACC),stamp(MODEL_FILE),stamp(SETTINGS_FILE),tuple(cols))
+    if submitted:
+        st.session_state["accidentiq_prediction_inputs"]=(token,vals,when,hour)
+    saved=st.session_state.get("accidentiq_prediction_inputs")
+    with right:
+        st.markdown("**Prediction result**")
+        if not saved or saved[0]!=token:
+            st.info("Fill in the collision details and click Run prediction.")
+            return
+        _, saved_vals, saved_when, saved_hour=saved
+        try:
+            predict_tab(pipe,cols,saved_vals,saved_when,saved_hour,chosen)
+            if st.checkbox("Explore time-of-day and month scenarios",key="predict_what_if"):
+                whatif_tab(pipe,cols,saved_vals,saved_when,saved_hour)
+        except Exception as exc:
+            st.error(f"Prediction could not be completed ({type(exc).__name__}). Verify the trained model and its matching settings and dependencies.")
 
 
 # ---------------------------------------------------------------- model (test results + how it was built)
@@ -2301,30 +2469,110 @@ def evidence_expanders():
 
 
 def model_page():
-    if not init_page("model"):
-        return
     with keyed("page_model"):
-        hero("The model", "How well does the model work?",
-             "How the final model scored on collisions it had never seen, and what to watch out for.")
-        section("The result", None, n="1")
-        result_cards()
-        section(f"Which of the {len(RULE_ALL)} experiments?", None, n="2")
-        experiment_grid()
-        section("Where it is right and wrong", None, n="3")
-        errors_row()
-        section("What drives it", None, n="4")
-        drivers_row()
-        section("Evidence for questions", "Collapsed so the page stays short. Open only if asked.", n="5")
-        if st.checkbox("Show supporting evidence and extra charts", key="model_extra"):
-            evidence_expanders()
+        hero("Model", "Why CatBoost was selected",
+             "The final model was chosen using training data only. Its performance was then evaluated on 100,000 unseen test collisions.",
+             chips=["3 algorithms × 5 imbalance options", "15 experiments", "CatBoost · No balancing"])
+        st.caption("Reported FYP research results • thesis Sections 3.7.4, 3.8.5, 4.3.4 and 4.4; Tables 4.5–4.8.")
+        section("Compare the approaches", None, n="1")
+        c1,c2,c3=st.columns(3)
+        glass(c1,"RF","Random Forest","Ensemble of decision trees.")
+        glass(c2,"LGB","LightGBM","Gradient boosting with efficient tree learning.")
+        glass(c3,"CB","CatBoost","Gradient boosting for structured and categorical data.")
+        st.markdown("**Five training options:** No balancing · Class weights · SMOTE · Borderline-SMOTE · RUS + SMOTENC")
+        st.caption("Resampling and weights were applied inside the training process only; test data was not balanced.")
+        section("How CatBoost won", None, n="2")
+        steps=st.columns(3)
+        glass(steps[0],"1","Tune","Tune each of the 15 combinations by cross-validation macro F1 (3-fold search on training data).")
+        glass(steps[1],"2","Score","Use 5-fold out-of-fold (OOF) predictions to tune the decision rule and calculate utility.")
+        glass(steps[2],"3","Select","Choose the highest OOF utility; tie-break by macro F1, then Fatal recall. Refit on 400,000 training records.")
+        left,right=panel_pair([3,2])
+        with left:
+            st.markdown("**Top training-only utility scores**")
+            labels=[f"{m} · {b}" for m,b,_ in REPORT_TOP_UTILITY]
+            vals=[u for _,_,u in REPORT_TOP_UTILITY]
+            fig=go.Figure(go.Bar(x=vals,y=labels,orientation="h",text=[f"{u:.3f}" for u in vals],
+                                textposition="outside",marker_color=[ACCENT,CYAN,GREY],
+                                hovertemplate="%{y}<br>OOF utility: %{x:.3f}<extra></extra>"))
+            fig.update_yaxes(autorange="reversed",title=None,automargin=True)
+            fig.update_xaxes(range=[0,.36],tickformat=".3f",title="OOF utility (higher is better)")
+            show(style(fig,300))
+            st.caption("Thesis Table 4.5. The winning margin was 0.006 over the runner-up.")
+        with right:
+            st.markdown("**Selection formula**")
+            st.latex(r"U = 0.5\,F1_{macro} + 0.5\,F2_{Fatal}")
+            st.markdown("Macro F1 treats all three classes equally. Fatal F2 gives greater emphasis to finding Fatal collisions while also penalising false alerts.")
+            st.metric("Selected CatBoost utility","0.312")
+            st.metric("Selected CatBoost OOF macro F1","0.432")
+        key_point("<b>CatBoost with no balancing won on training data.</b> It also achieved the highest OOF macro F1. The test data did not determine the winner.")
+        section("What made the chosen model different", None, n="3")
+        st.markdown("**Tuned decision rule — no resampling required**")
+        a,b,c=st.columns(3)
+        a.metric("Fatal score weight","20.38×")
+        b.metric("Serious score weight","3.25×")
+        c.metric("Slight score weight","1.00×")
+        st.caption("Multiply the model's class scores by these weights and select the highest weighted score (Chapter 3.7.4). Weights were tuned using training OOF predictions only.")
+        tuned=pd.DataFrame({"Default rule":[.345,.017,.056],"Tuned rule":[.432,.304,.363]},
+                           index=["Macro F1","Fatal recall","Serious recall"])
+        tuned.index.name="Training OOF metric"
+        html_table(tuned,{"*":"{:.3f}"},highlight_max=True)
+        st.caption("Thesis Section 4.3.4. Tuning improved detection of minority classes without changing the training distribution.")
+        section("Final test results", "100,000 unseen collisions · RO2 and RO3", n="4")
+        a,b,c,d=st.columns(4)
+        a.metric("Macro F1","0.440","+0.139 vs 0.301 baseline",delta_color="off")
+        b.metric("Fatal recall","33.0%","+33.0 pts vs baseline",delta_color="off")
+        c.metric("Serious recall","37.2%","+37.2 pts vs baseline",delta_color="off")
+        d.metric("Accuracy","73.1%","−9.2 pts vs baseline",delta_color="off")
+        key_point("An always-Slight baseline achieves 82.3% accuracy but finds 0% of Fatal and Serious collisions. CatBoost improves macro F1 and detects the rare classes; lower accuracy is the trade-off.")
+        left,right=panel_pair([1,1])
+        with left:
+            st.markdown("**Best test macro F1 by algorithm**")
+            rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
+            bests=rows.loc[rows.groupby("Model")["Test macro F1"].idxmax()].set_index("Model").loc[MODEL_ORDER].reset_index()
+            fig=go.Figure(go.Bar(x=bests["Test macro F1"],y=bests["Model"],orientation="h",
+                               marker_color=[CYAN,CYAN,ACCENT],text=[f"{x:.3f}" for x in bests["Test macro F1"]],
+                               textposition="outside",customdata=bests[["Imbalance option"]],
+                               hovertemplate="%{y}<br>%{customdata[0]}<br>Test macro F1: %{x:.3f}<extra></extra>"))
+            fig.update_yaxes(autorange="reversed",title=None,automargin=True)
+            fig.update_xaxes(title="Test macro F1",range=[0,.52],tickformat=".3f")
+            show(style(fig,300))
+            html_table(bests.set_index("Model")[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
+            st.caption("Test comparison only; each row is the best test result for that algorithm, not the selection criterion.")
+        with right:
+            st.markdown("**Confusion matrix · selected CatBoost**")
+            cm=pd.DataFrame(REPORT_CONFUSION,index=SEV_ORDER,columns=SEV_ORDER)
+            cm.index.name="Actual / predicted"
+            fig=go.Figure(go.Heatmap(z=cm.values,x=SEV_ORDER,y=SEV_ORDER,
+                                     colorscale=[[0,"#E6E9EE"],[1,ACCENT]],zmin=0,zmax=100,
+                                     text=[[f"{v}%" for v in row] for row in REPORT_CONFUSION],
+                                     texttemplate="%{text}",textfont=dict(color="#172033",size=16),showscale=False,
+                                     hovertemplate="Actual %{y}<br>Predicted %{x}: %{z}%<extra></extra>"))
+            fig.update_yaxes(title="Actual",autorange="reversed")
+            fig.update_xaxes(title="Predicted")
+            show(style(fig,300))
+            st.caption("Rounded percentages within actual severity, from the poster/thesis. Rounding may cause rows to total 99%.")
+        if st.checkbox("Show all 15 experiments",key="report_all_experiments"):
+            rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
+            rows.index = np.arange(1,len(rows)+1)
+            rows.index.name = "Experiment"
+            html_table(rows,{"OOF macro F1":"{:.3f}","Test macro F1":"{:.3f}"},highlight_max=True)
+            st.caption("Thesis Table 4.6. OOF macro F1 is distinct from OOF utility.")
+        if st.checkbox("Show more evidence from the live notebook exports",key="model_extra"):
+            if init_page("model"):
+                if best_model.strip().casefold()!="catboost" or best_method.strip().casefold()!="no balancing":
+                    st.warning("Live exports do not match the reported final CatBoost. The reported results above are kept separate.")
+                else:
+                    experiment_grid()
+                    errors_row()
+                    evidence_expanders()
 
 
 # ================================================================= navigation (3 pages)
 brand_bar()
 PAGES = [
     st.Page(overview, title="Dashboard", icon=":material/dashboard:", url_path="overview", default=True),
-    st.Page(predictor, title="Predict", icon=":material/online_prediction:", url_path="predict"),
     st.Page(model_page, title="Model", icon=":material/model_training:", url_path="model"),
+    st.Page(predictor, title="Predict", icon=":material/online_prediction:", url_path="predict"),
 ]
 try:
     nav = st.navigation(PAGES, position="top")
@@ -2332,5 +2580,5 @@ except TypeError:  # Streamlit 1.36 - 1.45: menu goes to the sidebar (hamburger 
     nav = st.navigation(PAGES)
 nav.run()
 
-st.caption("Data: DfT road safety data (STATS19), Great Britain, random sample. Severity = Fatal, Serious or Slight as recorded by police.")
+st.caption("AccidentIQ · UK DfT STATS19, Great Britain, 2006–2025 · FYP research presentation. Live functions require matching original exports.")
 data_settings()
