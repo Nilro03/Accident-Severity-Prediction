@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.1 (poster-matched AccidentIQ wordmark).
+AccidentIQ — FYP presentation edition v8.2 (professional, presentation-ready typography).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -242,15 +242,15 @@ def fname(f):
 # so the same CSS looks right on Streamlit's light and dark themes.
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap');
 :root{
   --accent:#F2A900; --accent2:#38A3D8; --warn:#F59E0B;
   --card:rgba(128,128,128,.07); --line:rgba(128,128,128,.30); --tint:rgba(242,169,0,.15);
   --shadow:rgba(0,0,0,.12);
   --road:rgba(128,128,128,.32); --amber-ink:#D99A00;
-  --disp:'Space Grotesk','Arial Narrow','Segoe UI',Arial,sans-serif;
-  --body:'DM Sans','Segoe UI',Arial,sans-serif;
-  --label:'Space Grotesk','Segoe UI',Arial,sans-serif;
+  --disp:'Sora','Segoe UI',Arial,sans-serif;
+  --body:'Inter','Segoe UI',Arial,sans-serif;
+  --label:'Inter','Segoe UI',Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @supports (color: color-mix(in srgb, red 50%, blue)){
@@ -291,10 +291,22 @@ html,body,.stApp{font-family:var(--body);}
 [data-testid="stExpander"] summary p,[data-testid="stSidebarNavLink"]{
   font-family:var(--body);
 }
-[data-testid="stMarkdownContainer"] p{line-height:1.57;}
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li{font-family:var(--body);line-height:1.62;}
+[data-testid="stMarkdownContainer"] p>strong:only-child{
+  font-family:var(--disp);font-size:1.05rem;font-weight:650;letter-spacing:-.018em;
+}
+[data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label,[data-testid="stCheckbox"] label{
+  font-size:.93rem;font-weight:500;line-height:1.4;
+}
+[data-testid="stCaptionContainer"] p{font-family:var(--body);font-size:.86rem;line-height:1.45;}
+[data-testid="stSelectbox"] [data-baseweb="select"] div,
+[data-testid="stMultiSelect"] [data-baseweb="select"] div{font-family:var(--body);}
+[data-testid="stMarkdownContainer"] code,[data-testid="stCode"]{font-family:var(--mono);}
+
 h1,h2,h3,h4,[data-testid="stHeading"] h1,[data-testid="stHeading"] h2,
 [data-testid="stHeading"] h3,[data-testid="stHeading"] h4{
-  font-family:var(--disp);font-weight:700;letter-spacing:-.025em;
+  font-family:var(--disp);font-weight:750;letter-spacing:-.035em;
 }
 .muted{opacity:.72;}
 
@@ -308,9 +320,9 @@ h1,h2,h3,h4,[data-testid="stHeading"] h1,[data-testid="stHeading"] h2,
 }
 .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;
               background:repeating-linear-gradient(-45deg,#F2A900 0 12px,#0B1220 12px 24px);}
-.hero .hero-title{font-family:var(--disp);font-size:clamp(1.9rem,3.4vw,3.15rem);text-transform:none;
-                  letter-spacing:-.045em;line-height:1.11;font-weight:700;margin:16px 0 10px;padding:0;}
-.hero p{font-size:1.02rem;margin:0;max-width:880px;line-height:1.6;opacity:.82;}
+.hero .hero-title{font-family:var(--disp);font-size:clamp(1.95rem,3.6vw,3.35rem);text-transform:none;
+                  letter-spacing:-.045em;line-height:1.15;font-weight:800;text-wrap:balance;margin:16px 0 10px;padding:0;}
+.hero p{font-size:1.05rem;margin:0;max-width:880px;line-height:1.65;opacity:.9;}
 .tag{display:inline-block;font-family:var(--label);font-size:.7rem;letter-spacing:.14em;font-weight:600;color:#111;
      text-transform:uppercase;background:var(--accent);padding:4px 10px;border-radius:2px;}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;}
@@ -321,8 +333,8 @@ h1,h2,h3,h4,[data-testid="stHeading"] h1,[data-testid="stHeading"] h2,
 .sect{display:flex;align-items:center;gap:12px;margin:30px 0 4px;}
 .sect .n{font-family:var(--label);font-size:.78rem;font-weight:700;background:var(--accent);color:#111;
          padding:5px 8px;border-radius:2px;line-height:1;}
-.sect h3{margin:0;padding:0;font-family:var(--disp);font-size:1.5rem;font-weight:700;text-transform:none;
-         letter-spacing:-.025em;}
+.sect h3{margin:0;padding:0;font-family:var(--disp);font-size:clamp(1.25rem,2vw,1.65rem);font-weight:750;text-transform:none;
+         letter-spacing:-.03em;line-height:1.25;}
 .sect::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90deg,var(--line) 0 10px,transparent 10px 18px);}
 
 /* Panels and metric blocks (square, lane-marked on the left) */
@@ -404,7 +416,7 @@ button[data-baseweb="tab"] p{font-family:var(--label);font-size:.8rem;letter-spa
 [data-testid="stTopNavLinkContainer"]{gap:2px;}
 [data-testid="stTopNavLink"]{
   background:transparent !important;border-radius:0 !important;font-family:var(--label) !important;
-  font-size:.86rem !important;font-weight:700 !important;letter-spacing:.015em;text-transform:none;
+  font-size:.9rem !important;font-weight:650 !important;letter-spacing:0;text-transform:none;
   padding:.5rem .9rem !important;opacity:.7;transition:opacity .15s ease, background .15s ease !important;}
 [data-testid="stTopNavLink"]:hover{opacity:1;background:var(--tint) !important;}
 [data-testid="stTopNavLink"][aria-current="page"]{opacity:1;color:inherit !important;
@@ -738,12 +750,12 @@ __ANIM__
 .ai-kpi{min-width:0;min-height:140px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
         padding:14px 16px;border:1px solid var(--line);border-top:4px solid var(--kpi-accent,var(--accent));border-radius:6px;background:var(--card);
         box-shadow:0 3px 12px rgba(0,0,0,.045);}
-.ai-kpi-label{font-family:var(--label);font-weight:600;font-size:.78rem;letter-spacing:.025em;text-transform:uppercase;line-height:1.25;}
-.ai-kpi-value{font-family:var(--disp);font-weight:700;font-size:clamp(1.5rem,2.35vw,2.35rem);letter-spacing:-.045em;line-height:1.1;margin:10px 0 9px;
+.ai-kpi-label{font-family:var(--label);font-weight:600;font-size:.83rem;letter-spacing:0;text-transform:none;line-height:1.35;}
+.ai-kpi-value{font-family:var(--disp);font-weight:800;font-size:clamp(1.45rem,2.3vw,2.3rem);letter-spacing:-.035em;line-height:1.15;margin:10px 0 9px;
               white-space:nowrap;font-variant-numeric:tabular-nums;}
 .ai-kpi-bottom{min-height:45px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;width:100%;}
-.ai-kpi-note{font-size:.8rem;line-height:1.35;opacity:.75;}
-.ai-delta{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:.81rem;font-weight:700;
+.ai-kpi-note{font-size:.84rem;line-height:1.4;opacity:.86;}
+.ai-delta{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:.85rem;font-weight:700;
           line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
 .ai-delta.down{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;}
@@ -783,14 +795,14 @@ __ANIM__
 .ai-exp-wrap{width:100%;overflow-x:auto;margin:8px 0 10px;}
 .ai-exp-table{width:100%;min-width:600px;border:1px solid var(--line);border-spacing:0;border-radius:6px;overflow:hidden;table-layout:fixed;
               font-variant-numeric:tabular-nums;}
-.ai-exp-table th{font-family:var(--label);font-weight:600;text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.02em;
+.ai-exp-table th{font-family:var(--label);font-weight:700;text-align:left;font-size:.83rem;text-transform:none;letter-spacing:0;
                  padding:12px 14px;background:var(--card);line-height:1.3;}
 .ai-exp-table th:first-child{width:28%;}
-.ai-exp-table tbody th{font-family:inherit;font-weight:600;font-size:.88rem;text-transform:none;letter-spacing:0;}
+.ai-exp-table tbody th{font-family:var(--body);font-weight:600;font-size:.93rem;text-transform:none;letter-spacing:0;}
 .ai-exp-table td{padding:9px 14px;border-top:1px solid var(--line);border-left:1px solid var(--line);vertical-align:middle;}
 .ai-exp-table tbody th{border-top:1px solid var(--line);}
 .ai-exp-table td.ai-winner{background:var(--tint);box-shadow:inset 0 0 0 2px var(--accent);}
-.ai-exp-value{font-family:var(--disp);font-weight:700;display:flex;align-items:center;justify-content:space-between;font-size:.93rem;line-height:1.25;}
+.ai-exp-value{font-family:var(--disp);font-weight:700;display:flex;align-items:center;justify-content:space-between;font-size:1rem;line-height:1.3;}
 .ai-exp-star{color:var(--amber-ink);font-size:1.05rem;}
 .ai-exp-track{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:7px;}
 .ai-exp-fill{height:100%;border-radius:4px;background:var(--bar-color);}
@@ -799,12 +811,12 @@ __ANIM__
 .ai-heat-table{width:100%;min-width:840px;border-spacing:0;border-collapse:separate;table-layout:fixed;
     border:1px solid var(--line);border-radius:6px;overflow:hidden;font-variant-numeric:tabular-nums;}
 .ai-heat-table th,.ai-heat-table td{padding:10px 8px;text-align:center;line-height:1.25;}
-.ai-heat-table thead th{background:var(--card);font-size:.76rem;font-weight:700;border-bottom:1px solid var(--line);}
+.ai-heat-table thead th{background:var(--card);font-size:.82rem;font-weight:700;border-bottom:1px solid var(--line);}
 .ai-heat-table thead .ai-heat-group{font-family:var(--label);font-size:.69rem;text-transform:uppercase;letter-spacing:.04em;}
 .ai-heat-table .ai-heat-label{width:28%;text-align:left;padding-left:14px;}
-.ai-heat-table tbody th{background:var(--card);font-size:.84rem;font-weight:600;white-space:nowrap;border-bottom:1px solid var(--line);}
+.ai-heat-table tbody th{background:var(--card);font-size:.87rem;font-weight:600;white-space:nowrap;border-bottom:1px solid var(--line);}
 .ai-heat-table tbody th small{display:block;font-size:.71rem;font-weight:500;opacity:.78;margin-top:3px;}
-.ai-heat-table tbody td{font-family:var(--disp);font-size:.88rem;font-weight:700;border:1px solid rgba(255,255,255,.12);}
+.ai-heat-table tbody td{font-family:var(--body);font-size:.93rem;font-weight:700;border:1px solid rgba(255,255,255,.12);}
 .ai-heat-table .ai-heat-missing{background:var(--card);color:inherit;}
 .ai-heat-table .ai-heat-start>*{border-top:3px solid var(--card);}
 .ai-heat-table .ai-heat-selected>*{border-top:2px solid var(--accent)!important;border-bottom:2px solid var(--accent)!important;}
@@ -865,8 +877,8 @@ def style(fig, height=380):
     so the charts switch between light and dark together with the rest of the app."""
     fig.update_layout(
         height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="DM Sans, Segoe UI, Arial, sans-serif", size=13),
-        title=dict(text=fig.layout.title.text or "", font=dict(family="Space Grotesk, Segoe UI, Arial, sans-serif", size=16), x=0.02),
+        font=dict(family="Inter, Segoe UI, Arial, sans-serif", size=13),
+        title=dict(text=fig.layout.title.text or "", font=dict(family="Sora, Segoe UI, Arial, sans-serif", size=16), x=0.02),
         margin=dict(l=14, r=14, t=56, b=14), legend=dict(orientation="h", y=-0.22, title=None),
     )
     fig.update_xaxes(gridcolor=NEUTRAL, zeroline=False)
