@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.9 (continuous poster-colour heatmap).
+AccidentIQ — FYP presentation edition v8.10 (full navbar wordmark).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -393,7 +393,15 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 /* Top navigation bar */
 [data-testid="stHeader"]{border-bottom:1px solid var(--line);box-shadow:0 2px 14px var(--shadow);}
 [data-testid="stToolbar"]{padding:0 .5rem;}
-[data-testid="stHeaderLogo"]{height:2.35rem;width:auto;max-width:210px;object-fit:contain;}
+/* Keep the full poster wordmark visible even in Streamlit's compact header slot. */
+[data-testid="stHeaderLogo"],
+[data-testid="stHeaderLogo"] img{
+  width:clamp(112px,17vw,200px) !important;height:auto !important;
+  max-width:none !important;max-height:2.75rem !important;
+  aspect-ratio:374 / 82;object-fit:contain !important;flex-shrink:0 !important;
+  display:block;}
+[data-testid="stHeaderLogoLink"],
+a:has(> [data-testid="stHeaderLogo"]){flex-shrink:0 !important;width:auto !important;max-width:none !important;}
 [data-testid="stTopNavLinkContainer"]{gap:2px;}
 [data-testid="stTopNavLink"]{
   background:transparent !important;border-radius:0 !important;font-family:var(--mono) !important;
@@ -403,6 +411,11 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 [data-testid="stTopNavLink"][aria-current="page"]{opacity:1;color:inherit !important;
   box-shadow:inset 0 -3px 0 var(--accent) !important;}
 [data-testid="stSidebarNavLink"][aria-current="page"]{background:var(--tint) !important;}
+@media(max-width:600px){
+  [data-testid="stHeaderLogo"],[data-testid="stHeaderLogo"] img{width:112px !important;max-height:2rem !important;}
+  [data-testid="stTopNavLink"]{padding:.5rem .4rem !important;letter-spacing:0 !important;}
+}
+
 
 /* Overview: clickable collision scene. One 9 s loop = one collision; 27 s loop = Slight, Serious, Fatal. */
 @property --nw{syntax:'<integer>';initial-value:0;inherits:false;}
@@ -1058,15 +1071,6 @@ def logo_svg(light):
         "font-weight='800' fill='#141414' textLength='61' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>")
 
 
-def logo_icon_svg():
-    """Compact IQ mark when Streamlit collapses the wordmark on smaller screens."""
-    return (
-        "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80' role='img' aria-label='AccidentIQ'>"
-        "<rect x='1' y='1' width='78' height='78' rx='13' fill='#FFD43B'/>"
-        "<text x='40' y='61' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' "
-        "font-size='56' font-weight='800' fill='#141414' textLength='61' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>")
-
-
 def theme_is_light():
     """Respect the native Streamlit theme; no custom appearance control."""
     try:
@@ -1079,10 +1083,13 @@ def brand_bar():
     """Put the brand (logo + name) into the top navigation bar itself instead of a second bar in the page."""
     from urllib.parse import quote
     uri = "data:image/svg+xml;utf8," + quote(logo_svg(theme_is_light()))
-    icon_uri = "data:image/svg+xml;utf8," + quote(logo_icon_svg())
+    # Streamlit displays icon_image in the compact header / collapsed-sidebar
+    # state. Reuse the full wordmark here, rather than replacing it with IQ.
     try:
-        st.logo(uri, icon_image=icon_uri, size="large", link=None)
-    except Exception:  # very old Streamlit: no st.logo -> skip, the page still works
+        st.logo(uri, icon_image=uri, size="large", link=None)
+    except TypeError:  # older Streamlit releases without the size parameter
+        st.logo(uri, icon_image=uri, link=None)
+    except AttributeError:  # very old Streamlit without st.logo
         pass
 
 
