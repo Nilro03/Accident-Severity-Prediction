@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.5 (Dashboard accuracy and linked experiment charts).
+AccidentIQ — FYP presentation edition v7.6 (15-experiment, six-metric heatmap).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -774,6 +774,25 @@ __ANIM__
 .ai-exp-star{color:var(--amber-ink);font-size:1.05rem;}
 .ai-exp-track{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:7px;}
 .ai-exp-fill{height:100%;border-radius:4px;background:var(--bar-color);}
+/* Annotated heatmap: 90 small cells, no extra Plotly payloads or model loads. */
+.ai-heat-wrap{width:100%;overflow-x:auto;margin:6px 0 10px;}
+.ai-heat-table{width:100%;min-width:840px;border-spacing:0;border-collapse:separate;table-layout:fixed;
+    border:1px solid var(--line);border-radius:6px;overflow:hidden;font-variant-numeric:tabular-nums;}
+.ai-heat-table th,.ai-heat-table td{padding:10px 8px;text-align:center;line-height:1.25;}
+.ai-heat-table thead th{background:var(--card);font-size:.76rem;font-weight:700;border-bottom:1px solid var(--line);}
+.ai-heat-table thead .ai-heat-group{font-family:var(--mono);font-size:.69rem;text-transform:uppercase;letter-spacing:.04em;}
+.ai-heat-table .ai-heat-label{width:28%;text-align:left;padding-left:14px;}
+.ai-heat-table tbody th{background:var(--card);font-size:.84rem;font-weight:600;white-space:nowrap;border-bottom:1px solid var(--line);}
+.ai-heat-table tbody th small{display:block;font-size:.71rem;font-weight:500;opacity:.78;margin-top:3px;}
+.ai-heat-table tbody td{font-size:.88rem;font-weight:750;border:1px solid rgba(255,255,255,.12);}
+.ai-heat-table .ai-heat-missing{background:var(--card);color:inherit;}
+.ai-heat-table .ai-heat-start>*{border-top:3px solid var(--card);}
+.ai-heat-table .ai-heat-selected>*{border-top:2px solid var(--accent)!important;border-bottom:2px solid var(--accent)!important;}
+.ai-heat-table .ai-heat-selected th{background:var(--tint);border-left:3px solid var(--accent);color:var(--amber-ink);}
+.ai-heat-table .ai-heat-selected td:last-child{border-right:3px solid var(--accent);}
+.ai-heat-legend{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:.78rem;margin:8px 0;}
+.ai-heat-legend span{display:inline-flex;align-items:center;gap:5px;}
+.ai-heat-legend i{display:inline-block;width:16px;height:13px;border-radius:2px;border:1px solid var(--line);}
 .ai-method-note{padding:9px 12px;border-left:3px solid var(--accent);background:var(--card);font-size:.9rem;margin:8px 0;line-height:1.6;}
 @media(max-width:650px){.ai-exp-table th,.ai-exp-table td{padding:8px 10px;}
 .ai-selection-score{text-align:left;}.ai-selection{padding:12px;}.ai-utility-top{gap:7px 18px;}}
@@ -2901,31 +2920,57 @@ def experiment_score_matrix(scores, label):
                 +'</tbody></table></div>',unsafe_allow_html=True)
 
 
-def experiment_comparison_chart(scores, label):
-    """Single grouped bar chart; uses the exact same 15 scores as the matrix."""
-    percent_view=label in ("Test accuracy","Test Fatal recall","Test Serious recall")
-    colors={"Random Forest":CYAN,"LightGBM":GREEN,"CatBoost":ACCENT}
-    fig=go.Figure()
-    for model in MODEL_ORDER:
-        values=[float(scores[(model,method)]) for method in REPORT_METHODS]
-        selected=[(model,method)==("CatBoost","No balancing") for method in REPORT_METHODS]
-        labels=[(f"{v:.1%}" if percent_view else f"{v:.3f}")+(" ★" if win else "")
-                for v,win in zip(values,selected)]
-        fmt=".1%" if percent_view else ".3f"
-        fig.add_trace(go.Bar(
-            name=model, x=values, y=REPORT_METHODS, orientation="h",
-            marker=dict(color=colors[model]),
-            text=labels, textposition="outside", textfont=dict(size=12), cliponaxis=False,
-            hovertemplate=f"{model}<br>%{{y}}<br>{label}: %{{x:{fmt}}}<extra></extra>"))
-    ceiling=1.0 if percent_view else max(.35 if label=="OOF utility" else .50,max(scores.values()))
-    style(fig,520)
-    fig.update_layout(barmode="group",bargap=.26,bargroupgap=.12,
-                      margin=dict(l=12,r=65,t=55,b=50),
-                      legend=dict(orientation="h",x=0,y=1.05,xanchor="left",yanchor="bottom",title=None))
-    fig.update_xaxes(range=[0,1.0 if percent_view else ceiling*1.10],tickformat=".0%" if percent_view else ".2f",title_text=label)
-    fig.update_yaxes(categoryorder="array",categoryarray=REPORT_METHODS,autorange="reversed",
-                     automargin=True,showgrid=False,title_text=None)
-    return fig
+def experiment_heatmap(utility):
+    """All 15 combinations x six metrics, with real values and column-relative shading."""
+    keys=[(m,b) for m in MODEL_ORDER for b in REPORT_METHODS]
+    # Table 4.5 supplies three verified utility values when the full matching CSV is absent.
+    util=utility if utility is not None else {(m,b):u for m,b,u in REPORT_TOP_UTILITY}
+    metrics=[
+        ("OOF utility",util,False),
+        ("OOF macro F1",{(m,b):o for m,b,o,_ in REPORT_TEST_ROWS},False),
+        ("Test macro F1",{(m,b):t for m,b,_,t in REPORT_TEST_ROWS},False),
+        ("Test accuracy",{(m,b):a for m,b,a in REPORT_ACCURACY_ROWS},True),
+        ("Test Fatal recall",{(m,b):f for m,b,f,_ in REPORT_RECALL_ROWS},True),
+        ("Test Serious recall",{(m,b):r for m,b,_,r in REPORT_RECALL_ROWS},True),
+    ]
+    # Scores have different distributions: colour expresses observed range within each
+    # metric, not differences across metrics. Keep real numerical values in every cell.
+    palette=[("#D6F2E4","#13382B"),("#A9DFC7","#13382B"),("#70C6A2","#10372A"),
+             ("#329B75","#10291F"),("#176B50","#FFFFFF"),("#084B3A","#FFFFFF")]
+    bounds=[]
+    for _,scores,_ in metrics:
+        valid=[float(scores[k]) for k in keys if k in scores]
+        bounds.append((min(valid),max(valid)))
+    head=('<tr><th class="ai-heat-label" rowspan="2" scope="col">Experiment</th>'
+          '<th class="ai-heat-group" colspan="2" scope="colgroup">Training · OOF</th>'
+          '<th class="ai-heat-group" colspan="4" scope="colgroup">Held-out test</th></tr><tr>')
+    head+=''.join(f'<th scope="col">{html.escape(label)}</th>' for label,_,_ in metrics)+'</tr>'
+    rows=[]
+    for i,(model,method) in enumerate(keys):
+        key=(model,method)
+        selected=key==("CatBoost","No balancing")
+        row_cls="ai-heat-selected" if selected else ("ai-heat-start" if i and i%len(REPORT_METHODS)==0 else "")
+        star=" ★ Selected" if selected else ""
+        row=[f'<th class="ai-heat-label" scope="row">{html.escape(model+star)}<small>{html.escape(method)}</small></th>']
+        for j,(label,scores,percent) in enumerate(metrics):
+            if key not in scores:
+                row.append('<td class="ai-heat-missing" title="OOF utility not reported; matching experiment CSV required">—</td>')
+                continue
+            value=float(scores[key])
+            lo,hi=bounds[j]
+            t=(value-lo)/(hi-lo) if hi>lo else .5
+            idx=max(0,min(len(palette)-1,int(t*(len(palette)-1)+.5)))
+            bg,fg=palette[idx]
+            display=f"{value:.1%}" if percent else f"{value:.3f}"
+            tip=html.escape(f"{model} · {method} · {label}: {display}",quote=True)
+            row.append(f'<td style="background:{bg};color:{fg}" title="{tip}">{display}</td>')
+        rows.append(f'<tr class="{row_cls}">'+''.join(row)+'</tr>')
+    legend=('<div class="ai-heat-legend"><span>Lower</span>'+
+            ''.join(f'<i style="background:{bg}" aria-hidden="true"></i>' for bg,_ in palette)+
+            '<span>Higher within each metric</span>'
+            '<span><i style="border:2px solid var(--accent)"></i>Selected model</span>'
+            '<span>— Not available</span></div>')
+    return legend+'<div class="ai-heat-wrap"><table class="ai-heat-table" aria-label="Heatmap of 15 experiments across six metrics"><thead>'+head+'</thead><tbody>'+''.join(rows)+'</tbody></table></div>'
 
 
 def render_model_selection():
@@ -2951,9 +2996,9 @@ def render_model_selection():
     else:
         scores={(m,b):serious for m,b,_,serious in REPORT_RECALL_ROWS}
     experiment_score_matrix(scores,measure)
-    st.markdown(f"**{measure} by imbalance option**")
-    show(experiment_comparison_chart(scores,measure))
-    st.caption("Each group compares Random Forest, LightGBM and CatBoost under the same balancing option. ★ = training-selected final model.")
+    st.markdown("**All experiments · six-metric heatmap**")
+    st.markdown(experiment_heatmap(utility),unsafe_allow_html=True)
+    st.caption("Darker green means a higher score relative to the other available scores in the same column. Exact values are shown; colours cannot be compared across different metrics. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
     if measure in ("Test Fatal recall","Test Serious recall"):
         severity="Fatal" if measure=="Test Fatal recall" else "Serious"
         st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
@@ -2969,7 +3014,7 @@ def render_model_selection():
     else:
         st.caption("All 15 training OOF macro F1 scores from thesis Table 4.6. OOF macro F1 is not the same as selection utility.")
     if utility is None:
-        st.caption("The thesis reports OOF utility for the top 3 only (Table 4.5). Add the matching full experiment CSV to see all 15 utility scores; the matrix shows the available report metrics.")
+        st.caption("The thesis reports OOF utility for the top 3 only (Table 4.5). The heatmap shows those three documented utilities and marks the other 12 as unavailable. Add the matching full experiment CSV to automatically fill them.")
     st.markdown('<div class="ai-method-note"><b>How CatBoost was selected:</b> tune the 15 combinations using training folds, '
                 'calculate utility from OOF predictions, and choose the highest score before testing. '
                 '<b>Utility = 0.5 × Macro F1 + 0.5 × Fatal F2.</b> '
