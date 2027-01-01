@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.4 (CatBoost wrapper support and minority-class recalls).
+AccidentIQ — FYP presentation edition v7.5 (Dashboard accuracy and linked experiment charts).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -111,6 +111,24 @@ REPORT_RECALL_ROWS = [
     ("CatBoost","RUS + SMOTENC",.316,.324),
     ("CatBoost","SMOTE",.233,.281),
     ("CatBoost","Borderline-SMOTE",.317,.344),
+]
+# Held-out test accuracy for the same tuned-rule experiments (thesis Table 4.6).
+REPORT_ACCURACY_ROWS = [
+    ("Random Forest","No balancing",.740),
+    ("Random Forest","Class weights",.728),
+    ("Random Forest","RUS + SMOTENC",.695),
+    ("Random Forest","SMOTE",.692),
+    ("Random Forest","Borderline-SMOTE",.652),
+    ("LightGBM","No balancing",.723),
+    ("LightGBM","Class weights",.660),
+    ("LightGBM","RUS + SMOTENC",.730),
+    ("LightGBM","SMOTE",.663),
+    ("LightGBM","Borderline-SMOTE",.668),
+    ("CatBoost","No balancing",.731),
+    ("CatBoost","Class weights",.640),
+    ("CatBoost","RUS + SMOTENC",.731),
+    ("CatBoost","SMOTE",.757),
+    ("CatBoost","Borderline-SMOTE",.709),
 ]
 REPORT_FACTORS = [
     ("Pedestrian involvement", .045),
@@ -714,6 +732,17 @@ __ANIM__
 .ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
 .ai-delta.down{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;}
 .ai-delta.neutral{background:var(--card);color:inherit;border:1px solid var(--line);}
+/* Compact dashboard score strip, separate from filter-dependent collision KPIs. */
+.ai-dash-model{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:center;gap:16px;
+  border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;
+  background:var(--card);padding:15px 18px;margin:0 0 18px;}
+.ai-dash-model-stat{min-width:0;border-left:1px solid var(--line);padding-left:17px;}
+.ai-dash-model-title{font:800 1.25rem var(--disp);margin-bottom:4px;}
+.ai-dash-model-value{font:800 1.8rem var(--disp);font-variant-numeric:tabular-nums;line-height:1.1;}
+.ai-dash-model-score{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:5px 0;}
+@media(max-width:800px){.ai-dash-model{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+  .ai-dash-model-intro{grid-column:1/-1;}.ai-dash-model-stat{padding-left:0;border-left:0;}}
+@media(max-width:420px){.ai-dash-model{grid-template-columns:1fr;}.ai-dash-model-stat{border-top:1px solid var(--line);padding-top:10px;}}
 .ai-rule-strip{display:flex;flex-wrap:wrap;gap:7px;margin:.5rem 0 .65rem;align-items:center;}
 .ai-rule-strip span{padding:6px 11px;border-radius:5px;border:1px solid var(--line);background:var(--card);font-size:.89rem;}
 .ai-rule-strip b{font-variant-numeric:tabular-nums;}
@@ -2007,6 +2036,24 @@ def severity_kpis(counts, total, report=False):
     metric_cards(cards)
 
 
+def dashboard_model_performance():
+    """Fixed, reported test-set performance; never recomputed from dashboard filters."""
+    accuracy=next(a for m,b,a in REPORT_ACCURACY_ROWS if (m,b)==("CatBoost","No balancing"))
+    macro=next(t for m,b,_,t in REPORT_TEST_ROWS if (m,b)==("CatBoost","No balancing"))
+    st.markdown(
+        '<div class="ai-dash-model">'
+        '<div class="ai-dash-model-intro"><div class="ai-kpi-label">Final model performance</div>'
+        '<div class="ai-dash-model-title">CatBoost · No balancing</div>'
+        '<div class="ai-kpi-note">100,000 unseen test collisions · Reported results, independent of filters</div></div>'
+        '<div class="ai-dash-model-stat"><div class="ai-kpi-label">Test accuracy</div>'
+        f'<div class="ai-dash-model-score"><span class="ai-dash-model-value">{accuracy:.1%}</span>{delta_badge("−9.2 pp","down")}</div>'
+        '<div class="ai-kpi-note">Always-Slight baseline: 82.3%</div></div>'
+        '<div class="ai-dash-model-stat"><div class="ai-kpi-label">Test macro F1</div>'
+        f'<div class="ai-dash-model-score"><span class="ai-dash-model-value">{macro:.3f}</span>{delta_badge("+0.139","up")}</div>'
+        '<div class="ai-kpi-note">Always-Slight baseline: 0.301 · higher is better</div></div></div>',
+        unsafe_allow_html=True)
+
+
 def overview():
     """The original animated dashboard layout, with live charts open by default."""
     with keyed("page_overview"):
@@ -2026,6 +2073,7 @@ def reported_dashboard(issues):
     """Keep the presentation usable when an actual CSV is missing or unreadable."""
     st.warning("Live collision records are unavailable. Displaying the documented FYP study summary; the interactive map and filters require a valid dataset.")
     severity_kpis(REPORT_COUNTS, sum(REPORT_COUNTS.values()), report=True)
+    dashboard_model_performance()
     section("Severity distribution and key factors", None, n="1")
     left,right=panel_pair([1,1])
     with left:
@@ -2059,6 +2107,7 @@ def live_dashboard(name, frame):
     # Row 1 — matching counts, followed by an imbalance chart and comparison
     counts = f["Severity Label"].value_counts().reindex(SEV_ORDER).fillna(0)
     severity_kpis(counts,len(f))
+    dashboard_model_performance()
     section("Severity and risk conditions", None, n="1")
     key_point(f"<b>{(f['Severity']==3).mean():.1%}</b> of matching collisions are Slight. "
               "Compare the severity distribution and the conditions associated with more severe collisions.")
@@ -2833,8 +2882,8 @@ def experiment_score_matrix(scores, label):
     """A full-width, five-row visual comparison of all 15 scores."""
     head='<tr><th scope="col">Imbalance option</th>'+''.join(f'<th scope="col">{html.escape(m)}</th>' for m in MODEL_ORDER)+'</tr>'
     lines=[]
-    recall_view=label in ("Test Fatal recall","Test Serious recall")
-    ceiling=1.0 if recall_view else (.35 if label=="OOF utility" else .50)
+    percent_view=label in ("Test accuracy","Test Fatal recall","Test Serious recall")
+    ceiling=1.0 if percent_view else (.35 if label=="OOF utility" else .50)
     ceiling=max(ceiling,max(scores.values()))
     for method in REPORT_METHODS:
         row=[f'<th scope="row">{html.escape(method)}</th>']
@@ -2843,13 +2892,40 @@ def experiment_score_matrix(scores, label):
             value=float(scores[key])
             selected=key==("CatBoost","No balancing")
             color=ACCENT if selected else (RED if label=="Test Fatal recall" else (ORANGE if label=="Test Serious recall" else CYAN))
-            display=f"{value:.1%}" if recall_view else f"{value:.3f}"
+            display=f"{value:.1%}" if percent_view else f"{value:.3f}"
             star='<span class="ai-exp-star" title="Selected by training OOF utility">★</span>' if selected else ""
             row.append(f'<td class="{"ai-winner" if selected else ""}"><div class="ai-exp-value">{display}{star}</div>'
                        f'<div class="ai-exp-track"><div class="ai-exp-fill" style="--bar-color:{color};width:{value/ceiling*100:.2f}%"></div></div></td>')
         lines.append('<tr>'+''.join(row)+'</tr>')
     st.markdown('<div class="ai-exp-wrap"><table class="ai-exp-table"><thead>'+head+'</thead><tbody>'+''.join(lines)
                 +'</tbody></table></div>',unsafe_allow_html=True)
+
+
+def experiment_comparison_chart(scores, label):
+    """Single grouped bar chart; uses the exact same 15 scores as the matrix."""
+    percent_view=label in ("Test accuracy","Test Fatal recall","Test Serious recall")
+    colors={"Random Forest":CYAN,"LightGBM":GREEN,"CatBoost":ACCENT}
+    fig=go.Figure()
+    for model in MODEL_ORDER:
+        values=[float(scores[(model,method)]) for method in REPORT_METHODS]
+        selected=[(model,method)==("CatBoost","No balancing") for method in REPORT_METHODS]
+        labels=[(f"{v:.1%}" if percent_view else f"{v:.3f}")+(" ★" if win else "")
+                for v,win in zip(values,selected)]
+        fmt=".1%" if percent_view else ".3f"
+        fig.add_trace(go.Bar(
+            name=model, x=values, y=REPORT_METHODS, orientation="h",
+            marker=dict(color=colors[model]),
+            text=labels, textposition="outside", textfont=dict(size=12), cliponaxis=False,
+            hovertemplate=f"{model}<br>%{{y}}<br>{label}: %{{x:{fmt}}}<extra></extra>"))
+    ceiling=1.0 if percent_view else max(.35 if label=="OOF utility" else .50,max(scores.values()))
+    style(fig,520)
+    fig.update_layout(barmode="group",bargap=.26,bargroupgap=.12,
+                      margin=dict(l=12,r=65,t=55,b=50),
+                      legend=dict(orientation="h",x=0,y=1.05,xanchor="left",yanchor="bottom",title=None))
+    fig.update_xaxes(range=[0,1.0 if percent_view else ceiling*1.10],tickformat=".0%" if percent_view else ".2f",title_text=label)
+    fig.update_yaxes(categoryorder="array",categoryarray=REPORT_METHODS,autorange="reversed",
+                     automargin=True,showgrid=False,title_text=None)
+    return fig
 
 
 def render_model_selection():
@@ -2860,7 +2936,7 @@ def render_model_selection():
     st.markdown('<div class="ai-utility-top"><span><span class="ai-muted">2nd</span> CatBoost · SMOTE <b>0.306</b></span>'
                 '<span><span class="ai-muted">3rd</span> Random Forest · Class weights <b>0.301</b></span></div>',unsafe_allow_html=True)
     utility,source=load_matching_utility()
-    options=(["OOF utility"] if utility is not None else [])+["OOF macro F1","Test macro F1","Test Fatal recall","Test Serious recall"]
+    options=(["OOF utility"] if utility is not None else [])+["OOF macro F1","Test macro F1","Test accuracy","Test Fatal recall","Test Serious recall"]
     measure=st.radio("Compare all 15 experiments by", options, horizontal=True, key="model_matrix_measure")
     if measure=="OOF utility":
         scores=utility
@@ -2868,17 +2944,24 @@ def render_model_selection():
         scores={(m,b):oof for m,b,oof,_ in REPORT_TEST_ROWS}
     elif measure=="Test macro F1":
         scores={(m,b):test for m,b,_,test in REPORT_TEST_ROWS}
+    elif measure=="Test accuracy":
+        scores={(m,b):accuracy for m,b,accuracy in REPORT_ACCURACY_ROWS}
     elif measure=="Test Fatal recall":
         scores={(m,b):fatal for m,b,fatal,_ in REPORT_RECALL_ROWS}
     else:
         scores={(m,b):serious for m,b,_,serious in REPORT_RECALL_ROWS}
     experiment_score_matrix(scores,measure)
+    st.markdown(f"**{measure} by imbalance option**")
+    show(experiment_comparison_chart(scores,measure))
+    st.caption("Each group compares Random Forest, LightGBM and CatBoost under the same balancing option. ★ = training-selected final model.")
     if measure in ("Test Fatal recall","Test Serious recall"):
         severity="Fatal" if measure=="Test Fatal recall" else "Serious"
         st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
         high=max(scores,key=scores.get)
         selected_score=scores[("CatBoost","No balancing")]
         st.caption(f"Highest {severity} recall: {high[0]} · {high[1]} ({scores[high]:.1%}). Selected CatBoost: {selected_score:.1%}. The winner was chosen using training utility, not a single test recall.")
+    elif measure=="Test accuracy":
+        st.caption("Accuracy is the percentage of correct classifications across all classes. CatBoost + SMOTE has the highest test accuracy (75.7%); the selected CatBoost without balancing has 73.1%. Both are below the 82.3% Always-Slight baseline. Selection was based on training OOF utility, not test accuracy (thesis Table 4.6).")
     elif measure=="Test macro F1":
         st.caption("All test results are from the 100,000 unseen collisions. These results were not used to choose the model.")
     elif measure=="OOF utility":
