@@ -1,11 +1,11 @@
 """
-AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v5: concise layout for the 3-minute demo)
+AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v6 Cloud Lite: memory-efficient deployment)
 3 pages: Dashboard, Predict, Model  (page order and names unchanged from v4)
 
 FYP: collision-severity classification (Slight / Serious / Fatal) on recorded STATS19 collisions, supporting SDG 3.6 / SDG 11.2.
 
 Run:  streamlit run app.py
-Needs Streamlit >= 1.46 for the real top menu (older versions fall back to the sidebar menu).
+Recommended Streamlit 1.54.0 for deferred CSV downloads; older versions retain a two-click export fallback.
 
 Folder layout (everything the notebook exported goes in ONE folder, either  data/  next to app.py,
 the folder of app.py itself, or the folder named in the environment variable STATS19_DIR):
@@ -32,13 +32,13 @@ THEME: there is ONE theme control - Streamlit's own  (top-right menu) > Settings
 The dashboard follows it automatically. Do NOT add a [theme] section to .streamlit/config.toml.
 """
 import html
+import gc
+import threading
 import inspect
 import json
 import math
-import random
 import os
 import sys
-import time
 import urllib.parse
 import warnings
 from contextlib import contextmanager
@@ -215,15 +215,14 @@ CSS = """
 .stApp{background-image:
          radial-gradient(closest-side, rgba(242,169,0,.16), transparent),
          radial-gradient(closest-side, rgba(56,163,216,.13), transparent),
-         url("__NOISE__"),
          radial-gradient(rgba(128,128,128,.22) 1px, transparent 1.5px);
-       background-size:980px 560px, 820px 520px, 160px 160px, 30px 30px;
-       background-repeat:no-repeat, no-repeat, repeat, repeat;
-       background-position:100% 0%, 0% 100%, 0 0, 0 0;
-       background-attachment:fixed;
+       background-size:980px 560px, 820px 520px, 30px 30px;
+       background-repeat:no-repeat, no-repeat, repeat;
+       background-position:100% 0%, 0% 100%, 0 0;
+       background-attachment:scroll;
        animation:__BGANIM__;}
 @keyframes bgdrift{
-  0%  {background-position:100% 0%, 0% 100%, 0 0, 0 0;}
+  0%  {background-position:100% 0%, 0% 100%, 0 0;}
   50% {background-position:86% 14%, 12% 84%, 80px 80px, 15px 15px;}
   100%{background-position:100% 0%, 0% 100%, 160px 160px, 30px 30px;}}
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
@@ -345,246 +344,6 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
   box-shadow:inset 0 -3px 0 var(--accent) !important;}
 [data-testid="stSidebarNavLink"][aria-current="page"]{background:var(--tint) !important;}
 
-/* Overview: clickable collision scene. One 9 s loop = one collision; 27 s loop = Slight, Serious, Fatal. */
-@property --nw{syntax:'<integer>';initial-value:0;inherits:false;}
-@property --nt{syntax:'<integer>';initial-value:0;inherits:false;}
-.cnt{animation:countup 1.8s cubic-bezier(.2,.8,.2,1) .25s backwards;counter-reset:cw var(--nw) ct var(--nt);}
-.cnt::after{content:counter(cw);}
-.cnt.dec::after{content:counter(cw) "." counter(ct) "%";}
-.cnt{--nw:var(--tw,0);--nt:var(--tt,0);}
-@keyframes countup{from{--nw:0;--nt:0;}to{--nw:var(--tw,0);--nt:var(--tt,0);}}
-
-.scene{border-radius:6px;overflow:hidden;margin:6px 0 22px;border:1px solid rgba(242,169,0,.4);box-shadow:0 12px 34px var(--shadow);
-       background:var(--card);cursor:grab;
-       user-select:none;-webkit-user-select:none;}
-.scene:active{cursor:grabbing;}
-.scene:active *{animation-play-state:paused !important;}          /* hold the scene = freeze the frame */
-.scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
-.scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:var(--amber-ink);line-height:1;}
-.scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
-.hero .scene{margin:22px 0 0;border:1px solid var(--line);box-shadow:none;border-radius:4px;background:rgba(128,128,128,.05);}
-.hero .scene-foot{padding:8px 12px;}
-.scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
-.stage{position:relative;height:236px;overflow:hidden;
-       background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
-.layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
-.road{position:absolute;left:0;right:0;bottom:0;height:44px;background:var(--road);border-top:2px solid rgba(128,128,128,.55);}
-.road::after{content:"";position:absolute;left:0;right:0;top:20px;height:3px;
-             background:repeating-linear-gradient(90deg,rgba(242,169,0,.7) 0 26px,transparent 26px 50px);}
-.veh{position:absolute;bottom:41px;left:50%;width:108px;height:46px;}
-.veh.a{margin-left:-108px;animation:carA 9s infinite;}
-.veh.b{margin-left:-4px;animation:carB 9s infinite;}
-.car{position:relative;width:100%;height:100%;}
-.car.flip{transform:scaleX(-1);}
-.car .body{position:absolute;left:0;right:0;bottom:8px;height:24px;border-radius:10px 12px 6px 6px;background:var(--c);}
-.car .body::after{content:"";position:absolute;right:2px;top:6px;width:7px;height:6px;border-radius:2px;background:#FDE68A;
-                  box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
-.car .body::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:6px;border-radius:2px;background:#EF4444;}
-.car .cab{position:absolute;left:24px;width:56px;bottom:30px;height:18px;border-radius:12px 14px 2px 2px;background:var(--c);
-          filter:brightness(.9);}
-.car .cab::after{content:"";position:absolute;inset:4px 6px 0 6px;border-radius:8px 10px 0 0;background:rgba(15,23,42,.6);}
-.car .wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;
-         border:4px solid #64748B;}
-.car .wh.w1{left:14px;}.car .wh.w2{right:14px;}
-@keyframes carA{
-  0%{transform:translateX(-60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
-  40%{transform:translateX(0) rotate(0);}
-  46%{transform:translateX(-16px) rotate(-5deg);}
-  86%{transform:translateX(-16px) rotate(-5deg);opacity:1;}
-  95%,100%{transform:translateX(-16px) rotate(-5deg);opacity:0;}}
-@keyframes carB{
-  0%{transform:translateX(60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
-  40%{transform:translateX(0) rotate(0);}
-  46%{transform:translateX(16px) rotate(5deg);}
-  86%{transform:translateX(16px) rotate(5deg);opacity:1;}
-  95%,100%{transform:translateX(16px) rotate(5deg);opacity:0;}}
-@keyframes shake{0%,40%,46%,100%{transform:none;}41%{transform:translate(-5px,2px);}42%{transform:translate(5px,-2px);}
-                 43%{transform:translate(-3px,1px);}44%{transform:translate(2px,0);}}
-.spark{position:absolute;left:50%;bottom:68px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#FDE68A;
-       opacity:0;animation:spark 9s ease-out infinite;}
-@keyframes spark{0%,39.5%{opacity:0;transform:translate(0,0);}40%{opacity:1;}
-                 55%{opacity:0;transform:translate(var(--dx),var(--dy));}100%{opacity:0;}}
-.burst{position:absolute;left:50%;bottom:48px;width:130px;height:130px;margin-left:-65px;border-radius:50%;opacity:0;
-       background:radial-gradient(circle,var(--bc) 0%,transparent 68%);animation:burst 27s ease-out infinite;
-       animation-delay:var(--dl);}
-@keyframes burst{0%,13.2%{opacity:0;transform:scale(.1);}13.6%{opacity:.95;transform:scale(.5);}
-                 18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
-.badge{position:absolute;left:50%;bottom:134px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
-       padding:7px 14px;border-radius:3px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
-       background:rgba(15,23,42,.93);color:#F8FAFC;
-       border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
-       animation:badge 27s infinite;animation-delay:var(--dl);}
-.badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
-.badge span{font-weight:500;opacity:.75;}
-@keyframes badge{0%,14%{opacity:0;transform:translate(-50%,10px) scale(.85);}16%{opacity:1;transform:translate(-50%,0) scale(1.06);}
-                 17.5%{transform:translate(-50%,0) scale(1);}29%{opacity:1;transform:translate(-50%,0);}
-                 31%,100%{opacity:0;transform:translate(-50%,-8px);}}
-.sev-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px 12px;}
-.sev{padding:12px 14px;border-radius:4px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.06);
-     animation:sevon 27s infinite;animation-delay:var(--dl);}
-.sev.off{animation:none !important;}
-.sev .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
-.sev .nm{display:flex;align-items:center;gap:8px;font-family:var(--disp);font-weight:700;font-size:1.1rem;text-transform:uppercase;letter-spacing:.03em;}
-.sev .nm i{width:10px;height:10px;border-radius:50%;background:var(--bc);}
-.sev .pc{font-family:var(--disp);font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums;}
-.sev .ds{font-size:.8rem;opacity:.65;margin-top:2px;}
-.sev .track{height:8px;background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.25);margin-top:10px;}
-@keyframes sevon{0%,13%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}
-                 15%,29%{border-color:var(--bc);background:rgba(148,163,184,.14);}
-                 31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
-/* Single replay (clicked severity): everything plays once and stays out of the way afterwards */
-.scene.once .veh,.scene.once .spark,.scene.once .burst,.scene.once .badge,.scene.once .sev,.scene.once .lamp,
-.scene.once .layer,.scene.once .mc,.scene.once .amb{animation-iteration-count:1 !important;animation-fill-mode:forwards !important;}
-.scene.once .layer{animation-fill-mode:none !important;}
-
-/* Scene extras: trees, traffic light, motorcycle */
-.scenery{position:absolute;inset:0;}
-.tree{position:absolute;bottom:44px;width:64px;height:100px;transform-origin:50% 100%;animation:sway 5.5s ease-in-out infinite;}
-.tree.big{left:8%;}
-.tree.sm{left:23%;scale:.62;animation-delay:-2.2s;}
-.tree .trunk{position:absolute;left:50%;bottom:0;width:10px;height:50px;margin-left:-5px;border-radius:3px;
-             background:linear-gradient(90deg,#6B4A2E,#8A6140);}
-.tree .crown{position:absolute;left:50%;bottom:30px;width:48px;height:48px;margin-left:-24px;border-radius:50%;background:#2F9E6B;
-             box-shadow:-15px 12px 0 -3px #278A5C,15px 10px 0 -3px #3AB67C;}
-.tree .crown::after{content:"";position:absolute;left:9px;top:-16px;width:30px;height:30px;border-radius:50%;background:#3AB67C;}
-@keyframes sway{0%,100%{transform:rotate(-1.4deg);}50%{transform:rotate(1.4deg);}}
-.tlight{position:absolute;bottom:44px;left:70%;width:20px;height:100px;}
-.tlight .pole{position:absolute;left:50%;bottom:0;width:4px;height:70px;margin-left:-2px;background:#64748B;}
-.tlight .box{position:absolute;left:0;bottom:58px;width:20px;height:40px;box-sizing:border-box;border-radius:5px;background:#0B1220;
-             border:1px solid #475569;display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;}
-.lamp{display:block;width:9px;height:9px;border-radius:50%;opacity:.2;}
-.lamp.r{background:#EF4444;animation:lampR 9s infinite;}
-.lamp.y{background:#F59E0B;animation:lampY 9s infinite;}
-.lamp.g{background:#22B07D;animation:lampG 9s infinite;}
-@keyframes lampR{0%,38.9%{opacity:.2;box-shadow:none;}39%,91%{opacity:1;box-shadow:0 0 10px 3px rgba(239,68,68,.75);}92%,100%{opacity:.2;box-shadow:none;}}
-@keyframes lampY{0%,32%{opacity:.2;box-shadow:none;}33%,38.9%{opacity:1;box-shadow:0 0 10px 3px rgba(245,158,11,.75);}39%,100%{opacity:.2;box-shadow:none;}}
-@keyframes lampG{0%,32%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}33%,91%{opacity:.2;box-shadow:none;}
-                 92%,100%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}}
-.mc{position:absolute;bottom:2px;left:0;width:80px;height:52px;scale:.7;transform-origin:0 100%;animation:moto 9s linear infinite;}
-.mc .w{position:absolute;bottom:0;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:4px solid currentColor;background:#0F172A;}
-.mc .w1{left:0;}.mc .w2{right:0;}
-.mc .eng{position:absolute;left:24px;bottom:9px;width:26px;height:11px;border-radius:3px;background:#475569;}
-.mc .tank{position:absolute;left:24px;bottom:20px;width:28px;height:13px;border-radius:9px 11px 3px 3px;background:#F59E0B;}
-.mc .seat{position:absolute;left:8px;bottom:22px;width:22px;height:5px;border-radius:3px;background:#475569;}
-.mc .fork{position:absolute;right:11px;bottom:11px;width:4px;height:28px;border-radius:2px;background:currentColor;
-          transform:rotate(-22deg);transform-origin:50% 100%;}
-.mc .rider{position:absolute;left:16px;bottom:27px;width:16px;height:21px;border-radius:7px;background:currentColor;
-           transform:rotate(18deg);transform-origin:50% 100%;}
-.mc .rider::before{content:"";position:absolute;left:4px;top:-12px;width:13px;height:13px;border-radius:50%;background:#EF4444;}
-.mc .rider::after{content:"";position:absolute;left:11px;top:6px;width:22px;height:5px;border-radius:3px;background:currentColor;
-                  transform:rotate(24deg);transform-origin:0 50%;}
-.mc::after{content:"";position:absolute;right:3px;bottom:36px;width:6px;height:6px;border-radius:50%;background:#FDE68A;
-           box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
-@keyframes moto{0%{translate:-120px 0;}100%{translate:100vw 0;}}
-/* Ambulance: arrives after the collision, parks behind the wrecks with its siren flashing, then clears with the scene */
-.veh.amb{width:124px;height:50px;margin-left:-262px;opacity:0;animation:ambA 9s infinite;filter:drop-shadow(0 1px 2px rgba(0,0,0,.28));}
-.amb-box{position:absolute;left:0;bottom:8px;width:84px;height:34px;box-sizing:border-box;border-radius:5px 2px 2px 5px;
-         background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
-.amb-box::before{content:"";position:absolute;left:0;right:0;bottom:5px;height:4px;background:#DC2626;}
-.amb-cab{position:absolute;right:0;bottom:8px;width:40px;height:26px;box-sizing:border-box;border-radius:2px 14px 4px 2px;
-         background:#F1F5F9;border:1px solid rgba(100,116,139,.55);}
-.amb-cab::after{content:"";position:absolute;right:5px;top:4px;width:18px;height:9px;border-radius:2px 8px 0 0;background:rgba(15,23,42,.65);}
-.amb-cab::before{content:"";position:absolute;right:1px;bottom:7px;width:6px;height:6px;border-radius:2px;background:#FDE68A;
-                 box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
-.amb-cross{position:absolute;left:35px;bottom:19px;width:14px;height:14px;}
-.amb-cross::before{content:"";position:absolute;left:5px;top:0;width:4px;height:14px;border-radius:1px;background:#DC2626;}
-.amb-cross::after{content:"";position:absolute;left:0;top:5px;width:14px;height:4px;border-radius:1px;background:#DC2626;}
-.amb-sl{position:absolute;bottom:42px;width:12px;height:7px;border-radius:3px 3px 0 0;}
-.amb-sl.r{left:32px;background:#EF4444;animation:sirR .5s steps(1) infinite;}
-.amb-sl.b{left:46px;background:#3B82F6;animation:sirB .5s steps(1) infinite;}
-.amb-wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;border:4px solid #64748B;}
-.amb-wh.w1{left:12px;}.amb-wh.w2{right:14px;}
-.amb-glow{position:absolute;left:-20px;right:-20px;bottom:-7px;height:12px;border-radius:50%;filter:blur(4px);
-          animation:sirGlow .5s steps(1) infinite;}
-@keyframes ambA{
-  0%,51%{transform:translateX(-62vw);opacity:0;}
-  52%{transform:translateX(-62vw);opacity:1;animation-timing-function:cubic-bezier(.2,.7,.3,1);}
-  66%{transform:translateX(0);opacity:1;}
-  90%{transform:translateX(0);opacity:1;}
-  97%,100%{transform:translateX(0);opacity:0;}}
-@keyframes sirR{0%{opacity:1;box-shadow:0 0 12px 4px rgba(239,68,68,.85);}50%{opacity:.2;box-shadow:none;}}
-@keyframes sirB{0%{opacity:.2;box-shadow:none;}50%{opacity:1;box-shadow:0 0 12px 4px rgba(59,130,246,.85);}}
-@keyframes sirGlow{0%{background:rgba(239,68,68,.55);}50%{background:rgba(59,130,246,.55);}}
-@media(max-width:600px){.veh.amb{scale:.72;transform-origin:100% 100%;margin-left:-190px;}.veh.a,.veh.b{z-index:1;}}
-
-/* Scene: sky, skyline, street lamps, pedestrians */
-.sky{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
-.sun{position:absolute;right:6%;top:14px;width:46px;height:46px;border-radius:50%;
-     background:radial-gradient(circle,rgba(253,230,138,.95) 0 36%,rgba(242,169,0,.32) 38% 60%,transparent 70%);
-     animation:pulse 6s ease-in-out infinite;}
-.cloud{position:absolute;left:var(--x,10%);height:14px;width:56px;border-radius:14px;background:rgba(128,128,128,.17);
-       animation:drift var(--t,90s) linear infinite;animation-delay:var(--dl,0s);}
-.cloud::before,.cloud::after{content:"";position:absolute;background:inherit;border-radius:50%;}
-.cloud::before{width:26px;height:26px;left:9px;top:-13px;}
-.cloud::after{width:19px;height:19px;left:30px;top:-8px;}
-@keyframes drift{from{left:-100px;}to{left:100%;}}
-.far{position:absolute;left:0;right:0;bottom:50px;height:150px;
-     background:linear-gradient(180deg,rgba(128,128,128,.08),rgba(128,128,128,.22));
-     clip-path:polygon(0 100%,0 62%,3% 62%,3% 48%,6% 48%,6% 70%,9% 70%,9% 40%,12% 40%,12% 56%,16% 56%,16% 34%,19% 34%,19% 60%,23% 60%,23% 50%,27% 50%,27% 72%,31% 72%,31% 44%,34% 44%,34% 28%,37% 28%,37% 58%,41% 58%,41% 66%,45% 66%,45% 38%,49% 38%,49% 54%,53% 54%,53% 30%,56% 30%,56% 62%,60% 62%,60% 46%,64% 46%,64% 70%,68% 70%,68% 36%,72% 36%,72% 56%,76% 56%,76% 42%,80% 42%,80% 64%,84% 64%,84% 32%,87% 32%,87% 58%,91% 58%,91% 48%,95% 48%,95% 68%,100% 68%,100% 100%);}
-.pave{position:absolute;left:0;right:0;bottom:44px;height:7px;background:rgba(128,128,128,.24);border-top:1px solid rgba(128,128,128,.42);}
-.bld{position:absolute;bottom:51px;left:var(--x);width:var(--w);height:var(--h);box-sizing:border-box;border-radius:3px 3px 0 0;
-     background:linear-gradient(180deg,var(--bt,rgba(128,128,128,.30)),rgba(128,128,128,.13));
-     border:1px solid rgba(128,128,128,.5);border-bottom:0;}
-.bld .win{position:absolute;left:8px;right:8px;top:var(--pt);bottom:var(--pb);display:grid;
-          grid-template-columns:repeat(var(--c),1fr);gap:4px;align-content:start;}
-.bld .win i{display:block;height:8px;border-radius:1px;background:rgba(128,128,128,.26);}
-.bld .win i.on{background:#FDE68A;box-shadow:0 0 5px rgba(253,230,138,.55);}
-.bld .win i.tw{animation:twk var(--d,5s) ease-in-out infinite;animation-delay:var(--s,0s);}
-@keyframes twk{0%,100%{opacity:1;}50%{opacity:.15;}}
-.bld b{position:absolute;display:block;}
-.bld .door{left:50%;bottom:0;width:14px;height:18px;margin-left:-7px;border-radius:2px 2px 0 0;background:rgba(15,23,42,.5);}
-.bld .ant{left:50%;top:-24px;width:2px;height:24px;margin-left:-1px;background:rgba(128,128,128,.7);}
-.bld .ant.tall{top:-34px;height:34px;}
-.bld .ant::after{content:"";position:absolute;left:-2px;top:-5px;width:6px;height:6px;border-radius:50%;background:#EF4444;
-                 box-shadow:0 0 8px 3px rgba(239,68,68,.7);animation:beacon 1.6s steps(1) infinite;}
-@keyframes beacon{0%{opacity:1;}50%{opacity:.15;}}
-.bld .hsign{left:50%;top:8px;width:22px;height:22px;margin-left:-11px;border-radius:3px;background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
-.bld .hsign::before{content:"";position:absolute;left:8px;top:3px;width:4px;height:14px;background:#DC2626;border-radius:1px;}
-.bld .hsign::after{content:"";position:absolute;left:3px;top:8px;width:14px;height:4px;background:#DC2626;border-radius:1px;}
-.bld .awn{left:-3px;right:-3px;bottom:20px;height:9px;border-radius:0 0 4px 4px;
-          background:repeating-linear-gradient(90deg,#EF4444 0 9px,#F8FAFC 9px 18px);}
-.bld .sfront{left:8px;right:8px;bottom:0;height:20px;border-radius:2px 2px 0 0;background:rgba(253,230,138,.6);}
-.bld .roof{left:-6px;right:-6px;top:-22px;height:22px;background:#C2410C;clip-path:polygon(50% 0,100% 100%,0 100%);}
-.slp{position:absolute;bottom:50px;width:3px;height:52px;margin-left:-1px;background:#64748B;border-radius:1px;}
-.slp::before{content:"";position:absolute;left:-9px;top:-3px;width:14px;height:5px;border-radius:3px;background:#FDE68A;
-             box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
-.slp::after{content:"";position:absolute;left:-22px;top:-17px;width:40px;height:40px;border-radius:50%;
-            background:radial-gradient(circle,rgba(253,230,138,.5),transparent 70%);animation:pulse 4s ease-in-out infinite;}
-/* Pedestrians walk on the pavement behind the road; one waits at the traffic light and reacts to the crash */
-.ped{position:absolute;bottom:47px;left:var(--x,0%);width:21px;height:38px;
-     animation:strollR var(--dur,36s) linear infinite;animation-delay:var(--dl,0s);}
-.ped.rev{animation-name:strollL;}
-.ped.kid{scale:.72;transform-origin:50% 100%;}
-.ped.stand{animation:none;}
-@keyframes strollR{from{left:-5%;}to{left:105%;}}
-@keyframes strollL{from{left:105%;}to{left:-5%;}}
-.pv{position:absolute;inset:0;}
-.ped.rev .pv{transform:scaleX(-1);}
-.pf{position:absolute;inset:0;animation:bob calc(var(--st,.8s) / 2) ease-in-out infinite alternate;}
-.pf i{position:absolute;display:block;}
-.pf .hd{left:6px;top:0;width:9px;height:9px;border-radius:50%;background:#F1C27D;}
-.pf .hd::before{content:"";position:absolute;left:-1px;top:-1px;width:11px;height:5px;border-radius:6px 6px 1px 1px;background:var(--hr,#1F2937);}
-.pf .bd{left:4px;top:9px;width:13px;height:16px;border-radius:5px 5px 3px 3px;background:var(--c);}
-.pf .lg{top:24px;width:5px;height:14px;border-radius:2px 2px 1px 1px;background:#475569;transform-origin:50% 0;
-        animation:swing var(--st,.8s) ease-in-out infinite alternate;}
-.pf .lg::after{content:"";position:absolute;left:0;bottom:-1px;width:8px;height:3px;border-radius:2px;background:#0F172A;}
-.pf .l1{left:4px;}
-.pf .l2{left:11px;animation-direction:alternate-reverse;}
-.pf .arm{top:10px;left:8px;width:4px;height:12px;border-radius:2px;background:var(--c);filter:brightness(.8);transform-origin:50% 0;
-         animation:swing var(--st,.8s) ease-in-out infinite alternate-reverse;}
-.pf .a2{animation-direction:alternate;}
-.pf .bag{left:14px;top:19px;width:7px;height:9px;border-radius:2px;background:#F2A900;}
-.pf .phone{left:13px;top:15px;width:4px;height:7px;border-radius:1px;background:#0F172A;}
-.ped.stand .lg,.ped.stand .arm{animation:none;}
-.ped.stand .pf{animation-duration:2.4s;}
-.ped .alert{position:absolute;left:3px;top:-18px;width:15px;height:15px;border-radius:50%;background:#EF4444;color:#fff;
-            font:700 11px/15px var(--mono);text-align:center;opacity:0;animation:react 9s infinite;}
-@keyframes react{0%,41%{opacity:0;transform:translateY(4px) scale(.6);}43%{opacity:1;transform:none;}70%{opacity:1;}74%,100%{opacity:0;}}
-@keyframes swing{from{transform:rotate(-28deg);}to{transform:rotate(28deg);}}
-@keyframes bob{from{transform:translateY(0);}to{transform:translateY(-1.5px);}}
-@media(max-width:760px){.bld.hm{display:none;}}
-@media(max-width:520px){.bld.hs{display:none;}}
-
 /* "How to read" and "What it says" notes under every chart */
 .howto,.takeaway{display:flex;gap:12px;align-items:baseline;padding:9px 14px;margin:6px 0 0;font-size:.9rem;line-height:1.5;
                  border-radius:4px;border:1px solid var(--line);background:var(--card);}
@@ -670,46 +429,18 @@ __ANIM__
 """
 
 
-def page_anim_css():
-    out = []
-    for key, kf in (("overview", "riseA"), ("explore", "riseB"), ("model", "riseC"), ("predict", "riseE")):
-        out.append(f"@keyframes {kf}{{from{{opacity:0;transform:translateY(22px)}}to{{opacity:1;transform:none}}}}")
-        out.append(f".st-key-page_{key}>*{{animation:{kf} .6s cubic-bezier(.2,.75,.25,1) backwards}}")
-        for i in range(2, 21):
-            out.append(f".st-key-page_{key}>*:nth-child({i}){{animation-delay:{min((i - 1) * 60, 800)}ms}}")
-    return "".join(out)
-
-
-_NOISE_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n' x='0' y='0' width='100%' height='100%'>"
-              "<feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/>"
-              "<feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 -.3'/></filter>"
-              "<rect width='160' height='160' filter='url(#n)' opacity='.5'/></svg>")
-_NOISE_URI = "data:image/svg+xml," + urllib.parse.quote(_NOISE_SVG)
-BG_ANIMATE = True         # the background drifts very slowly; set False if the laptop feels slow (the texture stays, the motion stops)
-st.markdown(CSS.replace("__ANIM__", page_anim_css()).replace("__NOISE__", _NOISE_URI)
-            .replace("__BGANIM__", "bgdrift 70s linear infinite" if BG_ANIMATE else "none"), unsafe_allow_html=True)
-
-LOADER_SECONDS = 1.6      # how long the first-load animation plays at least (set to 0 to skip the pause)
-
-
-def loader_html(title, sub=""):
-    return ('<div class="loader"><div class="lroad"><span class="lcar">🚗</span></div>'
-            f'<div class="loader-title">{html.escape(title)}</div><div class="loader-sub">{html.escape(sub)}</div></div>')
-
-
-LOADER = loader_html("Loading accident data…", "Reading the result files exported from the notebook")
+# Keep the road-sign theme but eliminate constant browser animation and SVG noise.
+st.markdown(CSS.replace("__ANIM__", "").replace('__NOISE__', '')
+            .replace("__BGANIM__", "none") +
+            "<style>*,*::before,*::after{animation:none!important;transition:none!important;} .fill{width:var(--w)!important;}</style>",
+            unsafe_allow_html=True)
 
 
 @contextmanager
 def loading(title, sub=""):
-    """Show the driving-car animation while a slow step (loading the model, scoring a scenario) runs."""
-    box = st.empty()
-    box.markdown(loader_html(title, sub), unsafe_allow_html=True)
-    try:
+    """Native spinner; no artificial delay or animated scene."""
+    with st.spinner(title):
         yield
-    finally:
-        box.empty()
-
 
 # ================================================================= helpers
 def pct(x):
@@ -764,103 +495,6 @@ def hero(tag, title, sub, chips=None, extra=""):
     ch = "".join(f'<span class="hchip">{html.escape(c)}</span>' for c in (chips or []))
     st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p>'
                 + (f'<div class="chips">{ch}</div>' if ch else "") + extra + "</div>", unsafe_allow_html=True)
-
-
-# ---- scene dressing: sky, skyline, street lamps, pedestrians (pure HTML + CSS, no images)
-_T_BLUE, _T_CYAN, _T_AMB = "rgba(79,107,237,.30)", "rgba(56,163,216,.28)", "rgba(242,169,0,.26)"
-_T_GREEN, _T_RED, _T_GREY = "rgba(34,176,125,.24)", "rgba(239,68,68,.22)", "rgba(128,128,128,.30)"
-
-
-def _windows(cols, rows, seed):
-    """Lit / unlit / flickering windows, random but the same on every run."""
-    rnd = random.Random(seed)
-    out = []
-    for _ in range(cols * rows):
-        r = rnd.random()
-        if r < .16:
-            out.append(f'<i class="on tw" style="--s:{rnd.uniform(0, 6):.1f}s;--d:{rnd.uniform(3, 7):.1f}s"></i>')
-        elif r < .58:
-            out.append('<i class="on"></i>')
-        else:
-            out.append("<i></i>")
-    return "".join(out)
-
-
-def building(x, w, h, tint, kind="", seed=1, hide=""):
-    pad_t = 36 if kind == "hospital" else 10
-    pad_b = 34 if kind == "shop" else 24
-    cols = max(2, (w - 16 + 4) // 11)
-    rows = max(1, (h - pad_t - pad_b + 4) // 12)
-    extra = {"tower": '<b class="ant"></b>', "sky": '<b class="ant tall"></b>', "hospital": '<b class="hsign"></b>',
-             "shop": '<b class="awn"></b><b class="sfront"></b>', "house": '<b class="roof"></b>'}.get(kind, "")
-    door = "" if kind == "shop" else '<b class="door"></b>'
-    return (f'<div class="bld {hide}" style="--x:{x}%;--w:{w}px;--h:{h}px;--bt:{tint};--pt:{pad_t}px;--pb:{pad_b}px;--c:{cols}">'
-            f'{extra}<div class="win">{_windows(cols, rows, seed)}</div>{door}</div>')
-
-
-# x %, width, height, tint, kind, hide-on-small-screens class. Low buildings in the middle keep the severity badge clear.
-_SKYLINE = [(0.8, 58, 98, _T_BLUE, "", 1, "hm"), (9, 46, 134, _T_CYAN, "tower", 2, ""), (16.5, 74, 66, _T_AMB, "shop", 3, "hs"),
-            (28.5, 90, 110, _T_GREY, "hospital", 4, ""), (41, 60, 74, _T_GREEN, "", 5, "hm"),
-            (49.5, 66, 52, _T_RED, "house", 6, "hs"), (58, 56, 76, _T_AMB, "", 7, "hm"),
-            (65, 52, 138, _T_BLUE, "sky", 8, ""), (74.5, 64, 104, _T_CYAN, "tower", 9, "hm"),
-            (84, 56, 92, _T_AMB, "", 10, ""), (92.5, 48, 68, _T_GREY, "shop", 11, "hm")]
-SKY = ('<div class="sky"><i class="sun"></i>'
-       '<i class="cloud" style="top:20px;--x:12%;--t:90s;--dl:-20s"></i>'
-       '<i class="cloud" style="top:52px;--x:46%;--t:120s;--dl:-70s"></i>'
-       '<i class="cloud" style="top:30px;--x:78%;--t:100s;--dl:-45s"></i><div class="far"></div></div>'
-       '<div class="pave"></div>')
-SKYLINE = "".join(building(*b[:6], hide=b[6]) for b in _SKYLINE)
-LAMPS = "".join(f'<i class="slp" style="left:{x}%"></i>' for x in (14, 37, 60, 88))
-
-
-def ped_html(color, dur, dl, kind="", rev=False, st_="0.8s", hair="#1F2937", x=0):
-    """One pedestrian: head, body, swinging arms and legs. kind: bag, kid, stand (waits at the lights and reacts)."""
-    cls = "ped" + (" rev" if rev else "") + (f" {kind}" if kind else "")
-    extra = ('<i class="bag"></i>' if "bag" in kind else "") + ('<i class="phone"></i>' if "stand" in kind else "")
-    alert = '<i class="alert">!</i>' if "stand" in kind else ""
-    return (f'<div class="{cls}" style="--c:{color};--dur:{dur}s;--dl:{dl}s;--x:{x}%;--st:{st_};--hr:{hair}">{alert}'
-            f'<div class="pv"><div class="pf"><i class="hd"></i><i class="arm a1"></i><i class="bd"></i>'
-            f'<i class="lg l1"></i><i class="lg l2"></i><i class="arm a2"></i>{extra}</div></div></div>')
-
-
-PEDS = "".join([
-    ped_html("#14B8A6", 36, -4, "bag", x=20),                        # walker with a bag
-    ped_html("#EC4899", 40, -22, x=45),                              # parent ...
-    ped_html("#FACC15", 40, -21.3, "kid", st_="0.55s", hair="#7C2D12", x=43),  # ... and child
-    ped_html("#F97316", 16, -9, rev=True, st_="0.45s", x=70),        # jogger
-    ped_html("#8B5CF6", 44, -30, rev=True, hair="#78350F", x=88),    # walker going the other way
-    ped_html("#3B82F6", 0, 0, "stand", x=67),                        # waits at the traffic light
-])
-
-SCENERY = (
-    '<div class="scenery">' + LAMPS + '<div class="tree big"><div class="trunk"></div><div class="crown"></div></div>'
-    '<div class="tree sm"><div class="trunk"></div><div class="crown"></div></div>'
-    '<div class="tlight"><div class="pole"></div><div class="box"><i class="lamp r"></i><i class="lamp y"></i>'
-    '<i class="lamp g"></i></div></div></div>')
-MOTORCYCLE = ('<div class="mc"><div class="w w1"></div><div class="w w2"></div><div class="eng"></div><div class="fork"></div>'
-              '<div class="tank"></div><div class="seat"></div><div class="rider"></div></div>')
-
-
-def scene_html():
-    """Collision animation for inside the hero card. Loops Slight, Serious, Fatal; only the severity name is shown."""
-    sevs = [dict(label=SEV_LABEL[c], color=SEV_COLOR[SEV_LABEL[c]], delay=f"{k * 9}s") for k, c in enumerate([3, 2, 1])]
-    badges = "".join(
-        f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}</div>'
-        for k, x in enumerate(sevs))
-    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in sevs)
-    sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
-                     for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
-    return (
-        '<div class="scene"><div class="stage">' + SKY + SKYLINE + SCENERY + PEDS + f'<div class="layer">{sparks}'
-        '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
-        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
-        '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
-        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
-        '<div class="veh amb"><i class="amb-glow"></i><div class="amb-box"></div><i class="amb-cross"></i>'
-        '<i class="amb-sl r"></i><i class="amb-sl b"></i><div class="amb-cab"></div>'
-        '<div class="amb-wh w1"></div><div class="amb-wh w2"></div></div></div>'
-        f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
-        '<div class="scene-foot">WATCH: TWO VEHICLES COLLIDE, AN AMBULANCE ARRIVES AND THE BADGE SHOWS HOW SEVERE IT WAS. CLICK AND HOLD TO FREEZE THE FRAME.</div></div>')
 
 
 def section(title, sub=None, n=None):
@@ -968,14 +602,24 @@ if not Path(folder).exists():
     st.stop()
 
 
-@st.cache_data
+# The full dashboard frame is shared between sessions, not copied on every rerun.
+# Treat all cache_resource frames as READ-ONLY; derived tables must be new objects.
+LABEL_COLS = ("police_force", "weather_conditions", "light_conditions", "road_type",
+              "urban_or_rural_area", "first_road_class", "road_surface_conditions")
+DASH_COLS = ("collision_index", "collision_severity", "Hour", "day_of_week",
+             "Year", "Month", "Weekend", "latitude", "longitude", "speed_limit") + LABEL_COLS
+MAP_POINT_LIMIT = 2_000
+MAP_HEAT_LIMIT = 10_000
+
+
+@st.cache_data(max_entries=12, show_spinner=False)
 def read(name, folder, stamp, clean=True):
-    """stamp = file modified time: re-exporting the CSV files from the notebook refreshes the cache by itself."""
-    df = pd.read_csv(Path(folder) / name, low_memory=False)
-    return df.loc[:, ~df.columns.str.startswith("Unnamed")] if clean else df
+    """Small notebook result tables only; large CSVs use projected reads below."""
+    return pd.read_csv(Path(folder) / name, low_memory=False,
+                       usecols=(lambda c: not c.startswith("Unnamed")) if clean else None)
 
 
-@st.cache_data
+@st.cache_data(max_entries=4, show_spinner=False)
 def read_json(name, folder, stamp):
     return json.loads((Path(folder) / name).read_text(encoding="utf-8"))
 
@@ -989,86 +633,194 @@ def _first_existing(*names):
 
 FILE_ACC = _first_existing(FILE_ACC, "STATS19_Streamlit_Cleaned_150K.csv")
 FILE_RES = _first_existing(FILE_RES, "STATS19_All_15_Experiments.csv")
-
-REQUIRED = [("acc", FILE_ACC), ("pred", FILE_PRED), ("res", FILE_RES)]
 OPTIONAL = [("bal", FILE_BAL), ("imp", FILE_IMP), ("floor", FILE_FLOOR),
             ("gap", FILE_GAP), ("fs", FILE_FS)]
-ALL_FILES = REQUIRED + OPTIONAL
 
-first_load = "data_loaded" not in st.session_state
-if first_load:  # animated loader (car on a road + progress bar) on the first load of the session
-    loader = st.empty()
-    with loader.container():
-        st.markdown(LOADER, unsafe_allow_html=True)
-        bar = st.progress(0.0, text="Starting…")
 
-data, missing = {}, []
-for i, (key, fname_) in enumerate(ALL_FILES):
-    if first_load:
-        bar.progress(i / len(ALL_FILES), text=f"Reading {fname_} ({i + 1} of {len(ALL_FILES)})")
-    t_file = time.time()
-    path = Path(folder) / fname_
-    if not path.exists():
-        if (key, fname_) in REQUIRED:
-            missing.append(fname_)
-        continue
-    data[key] = read(fname_, folder, path.stat().st_mtime, clean=(key != "bal"))
-    if first_load:                                    # small pause so the animation is visible
-        time.sleep(max(0.0, LOADER_SECONDS / len(ALL_FILES) - (time.time() - t_file)))
+def stamp(name):
+    p = Path(folder) / name
+    info = p.stat()
+    return (info.st_mtime_ns, info.st_size)
 
-if missing:
-    if first_load:
-        loader.empty()
-    st.error("Missing file(s) in the data folder: " + ", ".join(missing)
-             + ". They are exported by the notebook (sections 13b and 14).")
-    data_settings()
-    st.stop()
 
-if first_load:
-    bar.progress(1.0, text="Ready")
-    loader.empty()
-    st.session_state["data_loaded"] = True
+def compact_csv(path, columns):
+    """Project before parsing, narrow integer columns losslessly.
+    Keep floating-point precision so prediction inputs, coordinates and metrics are unchanged.
+    The string identifier is preserved exactly as written in the export.
+    """
+    df = pd.read_csv(path, usecols=lambda c: c in columns, low_memory=False,
+                     dtype={"collision_index": str} if "collision_index" in columns else None)
+    for c in df.columns:
+        if pd.api.types.is_integer_dtype(df[c]):
+            df[c] = pd.to_numeric(df[c], downcast="integer")
+    return df
 
-SETTINGS = {}
-_sp = Path(folder) / SETTINGS_FILE
-if _sp.exists():
-    try:
-        SETTINGS = read_json(SETTINGS_FILE, folder, _sp.stat().st_mtime)
-    except Exception:
-        SETTINGS = {}
 
-acc, pred, res = data["acc"], data["pred"], data["res"]
-imp, bal_raw = data.get("imp"), data.get("bal")
+def collision_frame(path, columns):
+    df = compact_csv(path, set(columns) | {"collision_severity"})
+    df["Severity"] = pd.to_numeric(df.pop("collision_severity"), errors="coerce").astype(int)
+    df["Severity"] = pd.to_numeric(df["Severity"], downcast="integer")
+    if "Hour" in df:
+        df["Hour"] = pd.to_numeric(pd.to_numeric(df["Hour"], errors="coerce").fillna(0).astype(int), downcast="integer")
+    return df
 
-# ---- all collisions (cleaned dataset)
-acc["collision_index"] = acc["collision_index"].astype(str)
-acc["Severity"] = pd.to_numeric(acc["collision_severity"], errors="coerce").astype(int)
-acc["Severity Label"] = acc["Severity"].map(SEV_LABEL)
-acc["Hour"] = pd.to_numeric(acc["Hour"], errors="coerce").fillna(0).astype(int)
-acc["Weekday"] = acc["day_of_week"].map(DOW)
-for _c in ("police_force", "weather_conditions", "light_conditions", "road_type", "urban_or_rural_area",
-           "first_road_class", "road_surface_conditions"):
-    if _c in acc.columns:
-        acc[_c + "_label"] = labelled(acc[_c], _c)
+
+def compact_labels(series, col):
+    # Map only unique codes, then retain categorical codes rather than one Python string per row.
+    unique = series.dropna().unique()
+    mapping = {v: code_label(col, v) for v in unique}
+    return pd.Categorical(series.map(mapping).fillna("Unknown"))
+
+
+@st.cache_resource(max_entries=1, show_spinner=False)
+def dashboard_frame(folder, name, version):
+    df = collision_frame(Path(folder) / name, DASH_COLS)
+    df["collision_index"] = df["collision_index"].astype(str)
+    df["Severity Label"] = pd.Categorical(df["Severity"].map(SEV_LABEL))
+    df["Weekday"] = pd.Categorical(df["day_of_week"].map(DOW))
+    for c in LABEL_COLS:
+        if c in df:
+            df[c + "_label"] = compact_labels(df[c], c)
+    return df
+
+
+@st.cache_resource(max_entries=1, show_spinner=False)
+def prediction_records(folder, name, version):
+    """Read only severity outcomes and the first-row model metadata.
+    No timestamp parsing or collision-index merge: neither is used in the current pages.
+    """
+    path = Path(folder) / name
+    header = pd.read_csv(path, nrows=0).columns
+    meta = pd.read_csv(path, nrows=1, usecols=lambda c: c in {"Best_Model", "Best_Balancing"})
+    cols = {c for c in header if c.endswith("_Predicted")} | {"Actual_Severity"}
+    return compact_csv(path, cols), meta
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def severity_distribution(folder, name, version):
+    df = collision_frame(Path(folder) / name, ())
+    return df["Severity"].value_counts(normalize=True)
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def predictor_profile(folder, name, version, columns, categorical_columns=()):
+    """Retain exact full-data widget defaults and cluster modes, not the feature dataframe."""
+    fields = set(columns) | {"police_force", "urban_or_rural_area", "Hotspot_Cluster"}
+    df = collision_frame(Path(folder) / name, fields)
+    profile = {"features": {}, "rates": df["Severity"].value_counts(normalize=True),
+               "clusters": {"area": {}, "force": {}, "all": float("nan")}}
+    for c in fields:
+        if c not in df:
+            continue
+        series = df[c].dropna()
+        numeric = pd.api.types.is_numeric_dtype(series)
+        categorical = c in CODE_LABELS or c in categorical_columns
+        profile["features"][c] = {
+            "binary": bool(numeric and series.isin([0, 1]).all()),
+            "options": sorted(series.unique().tolist()) if categorical else [],
+            "mode": series.mode().iloc[0] if len(series) and categorical else None,
+            "median": df[c].median() if numeric else None,
+        }
+    if {"Hotspot_Cluster", "police_force"} <= set(df.columns):
+        hc = df[[c for c in ("Hotspot_Cluster", "police_force", "urban_or_rural_area") if c in df]].dropna(subset=["Hotspot_Cluster"])
+        if not hc.empty:
+            mode = lambda x: float(x.mode().iloc[0])
+            profile["clusters"]["all"] = mode(hc["Hotspot_Cluster"])
+            profile["clusters"]["force"] = hc.groupby("police_force")["Hotspot_Cluster"].agg(mode).to_dict()
+            if "urban_or_rural_area" in hc:
+                profile["clusters"]["area"] = hc.groupby(["police_force", "urban_or_rural_area"])["Hotspot_Cluster"].agg(mode).to_dict()
+    return profile
 
 
 def has(col):
     return col in acc.columns
 
 
-# ---- test-set predictions (section 14 of the notebook writes the FINAL model into the Best_Model_* columns)
-pred["collision_index"] = pred["collision_index"].astype(str)
-pred["Hour"] = pd.to_datetime(pred["time"].astype(str), format="%H:%M", errors="coerce").dt.hour
-_extra = [c for c in ("police_force_label", "weather_conditions_label", "light_conditions_label") if has(c)]
-if _extra:
-    pred = pred.merge(acc[["collision_index"] + _extra].drop_duplicates("collision_index"),
-                      on="collision_index", how="left")
+def init_page(page):
+    """Prepare only what the requested page uses; model weights are Predict-only."""
+    global data, SETTINGS, acc, pred, res, imp, T, CT, MODELS, ACC_FLOOR, SERIOUS_FLOOR
+    global UTILITY_MODE, UTIL_ALPHA, UTIL_BETA, RULE_ALL, BESTM, best_model, best_method
+    global pb, pcv, SHARE_SLIGHT, BASE_ACC, BASE_F1, BASE_RECALL, YEARS, severity_rates
+    required = [FILE_ACC, FILE_PRED, FILE_RES]
+    missing = [n for n in required if not (Path(folder) / n).is_file()]
+    if missing:
+        st.error("Missing notebook exports: " + ", ".join(missing) + ". Copy them into the data folder.")
+        return False
+    data = {}
+    with st.spinner("Reading notebook exports…"):
+        res = read(FILE_RES, folder, stamp(FILE_RES))
+        pred, meta = prediction_records(folder, FILE_PRED, stamp(FILE_PRED))
+        SETTINGS = {}
+        if (Path(folder) / SETTINGS_FILE).exists():
+            try:
+                SETTINGS = read_json(SETTINGS_FILE, folder, stamp(SETTINGS_FILE))
+            except Exception:
+                pass
+        if page == "dashboard":
+            acc = dashboard_frame(folder, FILE_ACC, stamp(FILE_ACC))
+            YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") else SETTINGS.get("years", ["?", "?"])
+        elif page == "model":
+            severity_rates = severity_distribution(folder, FILE_ACC, stamp(FILE_ACC))
+            for key, name in OPTIONAL:
+                if (Path(folder) / name).exists():
+                    data[key] = read(name, folder, stamp(name), clean=(key != "bal"))
+        imp = data.get("imp")
+        if pred.empty:
+            st.error("The test-predictions export is empty. Re-export it from the notebook.")
+            return False
+    # ---- model scores: 3 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
+    T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
+    CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
+    MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]       # other models in the files (e.g. XGBoost) are ignored
+    T, CT = T[T["Model"].isin(MODELS)], CT[CT["Model"].isin(MODELS)]
 
-# ---- model scores: 3 models x 5 balancing options x (cross-validation, test) x (default, tuned decision rule)
-T = res[(res["Set"] == TES) & (res["Rule"] == "Tuned")]          # test set, tuned rule
-CT = res[(res["Set"] == CVS) & (res["Rule"] == "Tuned")]         # out-of-fold (training only), tuned rule
-MODELS = [m for m in MODEL_ORDER if m in set(CT["Model"])]       # other models in the files (e.g. XGBoost) are ignored
-T, CT = T[T["Model"].isin(MODELS)], CT[CT["Model"].isin(MODELS)]
+
+    # Selection rule: read from the exported settings. New notebook: highest out-of-fold UTILITY (no accuracy floor).
+    # Older notebooks: accuracy and Serious-recall floors, then the highest Fatal recall.
+    _rule0 = (SETTINGS.get("decision_rule") or {}) if isinstance(SETTINGS, dict) else {}
+    ACC_FLOOR = _num(_rule0.get("accuracy_floor"))
+    SERIOUS_FLOOR = _num(_rule0.get("serious_recall_floor"))
+    UTILITY_MODE = ("Utility" in CT.columns) and ACC_FLOOR is None
+    UTIL_ALPHA = _num(_rule0.get("utility_alpha"), 0.5)
+    UTIL_BETA = _num(_rule0.get("fatal_beta"), 2.0)
+    if not UTILITY_MODE:
+        ACC_FLOOR = 0.70 if ACC_FLOOR is None else ACC_FLOOR
+        SERIOUS_FLOOR = 0.25 if SERIOUS_FLOOR is None else SERIOUS_FLOOR
+
+
+    RULE_ALL = rule_table(CT)
+    _chosen = (SETTINGS.get("balancing_chosen_per_model") or {}) if isinstance(SETTINGS, dict) else {}
+    BESTM = {}
+    for n in MODELS:                                  # the option the notebook reported for each model; else the best by the rule
+        _m = _chosen.get(n)
+        BESTM[n] = _m if (_m is not None and ((CT["Model"] == n) & (CT["Method"] == _m)).any()) else RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"]
+
+    # ---- over-fitting check (CV vs test): use the exported file if there is one, otherwise work it out from the results table
+    if page == "model" and data.get("gap") is None:
+        _g = []
+        for _n in MODELS:
+            _cv = res[(res["Set"] == CVS) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
+            _te = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
+            if len(_cv) and len(_te):
+                _g.append({"Model": _n, "CV accuracy": _cv.iloc[0]["Accuracy"], "Test accuracy (default rule)": _te.iloc[0]["Accuracy"],
+                           "CV F1 (macro)": _cv.iloc[0]["Macro_F1"], "Test F1 (macro, default rule)": _te.iloc[0]["Macro_F1"],
+                           "F1 gap (CV - test)": _cv.iloc[0]["Macro_F1"] - _te.iloc[0]["Macro_F1"]})
+        if _g:
+            data["gap"] = pd.DataFrame(_g)
+
+    best_model = str(meta["Best_Model"].iloc[0]) if "Best_Model" in meta else RULE_ALL.iloc[0]["Model"]
+    best_method = str(meta["Best_Balancing"].iloc[0]) if "Best_Balancing" in meta else BESTM.get(best_model, "")
+
+
+    pb = pick_row(T, best_model, best_method)         # FINAL model on the unseen test set
+    pcv = pick_row(CT, best_model, best_method)       # FINAL model on the out-of-fold training data
+
+    # what "always guess Slight" would score (the honest baseline for every headline number)
+    SHARE_SLIGHT = float((pred["Actual_Severity"] == 3).mean())
+    BASE_ACC = SHARE_SLIGHT
+    BASE_F1 = (2 * SHARE_SLIGHT / (1 + SHARE_SLIGHT)) / 3
+    BASE_RECALL = 1 / 3
+    return True
 
 
 def _num(x, default=None):
@@ -1076,19 +828,6 @@ def _num(x, default=None):
         return float(x)
     except (TypeError, ValueError):
         return default
-
-
-# Selection rule: read from the exported settings. New notebook: highest out-of-fold UTILITY (no accuracy floor).
-# Older notebooks: accuracy and Serious-recall floors, then the highest Fatal recall.
-_rule0 = (SETTINGS.get("decision_rule") or {}) if isinstance(SETTINGS, dict) else {}
-ACC_FLOOR = _num(_rule0.get("accuracy_floor"))
-SERIOUS_FLOOR = _num(_rule0.get("serious_recall_floor"))
-UTILITY_MODE = ("Utility" in CT.columns) and ACC_FLOOR is None
-UTIL_ALPHA = _num(_rule0.get("utility_alpha"), 0.5)
-UTIL_BETA = _num(_rule0.get("fatal_beta"), 2.0)
-if not UTILITY_MODE:
-    ACC_FLOOR = 0.70 if ACC_FLOOR is None else ACC_FLOOR
-    SERIOUS_FLOOR = 0.25 if SERIOUS_FLOOR is None else SERIOUS_FLOOR
 
 
 def rule_table(df):
@@ -1105,30 +844,6 @@ def rule_table(df):
     return d.sort_values(["Eligible", "Fatal_recall", "Macro_F1", "Fatal_precision"], ascending=False).reset_index(drop=True)
 
 
-RULE_ALL = rule_table(CT)
-_chosen = (SETTINGS.get("balancing_chosen_per_model") or {}) if isinstance(SETTINGS, dict) else {}
-BESTM = {}
-for n in MODELS:                                  # the option the notebook reported for each model; else the best by the rule
-    _m = _chosen.get(n)
-    BESTM[n] = _m if (_m is not None and ((CT["Model"] == n) & (CT["Method"] == _m)).any()) else RULE_ALL[RULE_ALL["Model"] == n].iloc[0]["Method"]
-
-# ---- over-fitting check (CV vs test): use the exported file if there is one, otherwise work it out from the results table
-if data.get("gap") is None:
-    _g = []
-    for _n in MODELS:
-        _cv = res[(res["Set"] == CVS) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
-        _te = res[(res["Set"] == TES) & (res["Rule"] != "Tuned") & (res["Model"] == _n) & (res["Method"] == BESTM[_n])]
-        if len(_cv) and len(_te):
-            _g.append({"Model": _n, "CV accuracy": _cv.iloc[0]["Accuracy"], "Test accuracy (default rule)": _te.iloc[0]["Accuracy"],
-                       "CV F1 (macro)": _cv.iloc[0]["Macro_F1"], "Test F1 (macro, default rule)": _te.iloc[0]["Macro_F1"],
-                       "F1 gap (CV - test)": _cv.iloc[0]["Macro_F1"] - _te.iloc[0]["Macro_F1"]})
-    if _g:
-        data["gap"] = pd.DataFrame(_g)
-
-best_model = str(pred["Best_Model"].iloc[0]) if "Best_Model" in pred else RULE_ALL.iloc[0]["Model"]
-best_method = str(pred["Best_Balancing"].iloc[0]) if "Best_Balancing" in pred else BESTM.get(best_model, "")
-
-
 def pick_row(df, model, method):
     r = df[(df["Model"] == model) & (df["Method"] == method)]
     if r.empty:
@@ -1136,19 +851,8 @@ def pick_row(df, model, method):
     return r.iloc[0]
 
 
-pb = pick_row(T, best_model, best_method)         # FINAL model on the unseen test set
-pcv = pick_row(CT, best_model, best_method)       # FINAL model on the out-of-fold training data
-
-# what "always guess Slight" would score (the honest baseline for every headline number)
-SHARE_SLIGHT = float((pred["Actual_Severity"] == 3).mean())
-BASE_ACC = SHARE_SLIGHT
-BASE_F1 = (2 * SHARE_SLIGHT / (1 + SHARE_SLIGHT)) / 3
-BASE_RECALL = 1 / 3
-YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") else SETTINGS.get("years", ["?", "?"])
-
-
 def score_bars(classes, proba, base, top):
-    """Animated horizontal bars: the bar grows from 0; the thin mark shows how common the level is in the data."""
+    """Static horizontal score bars; the thin mark shows the full-data severity share."""
     rows = []
     for i, (c, p) in enumerate(zip(classes, proba)):
         rows.append(
@@ -1211,35 +915,40 @@ def _patch_old_imputers(obj, _seen=None):
         _patch_old_imputers(k, _seen)
 
 
-@st.cache_resource(show_spinner=False)
-def load_model(folder, stamp):
-    """stamp = modified time of the model files, so a re-exported model is picked up without restarting the app."""
+@st.cache_resource
+def model_slot():
+    """One model per process, protected during selection and inference."""
+    return {"lock": threading.RLock(), "key": None, "pipe": None}
+
+
+def load_model_file(folder, file, version):
     import joblib
-    for d in (Path(folder), HERE):          # the saved model needs stats19_models.py (WeightedRule, XGBSeverity)
-        if str(d) not in sys.path:
-            sys.path.insert(0, str(d))
-    pipe = joblib.load(Path(folder) / MODEL_FILE)
-    _patch_old_imputers(pipe)
-    settings = json.loads((Path(folder) / SETTINGS_FILE).read_text(encoding="utf-8"))
-    return pipe, settings
+    slot = model_slot()
+    key = (str(Path(folder).resolve()), file, version)
+    with slot["lock"]:
+        if slot["key"] != key or slot["pipe"] is None:
+            # Drop the old model before deserializing a new one.
+            slot["pipe"], slot["key"] = None, None
+            gc.collect()
+            for d in (Path(folder), HERE):
+                if str(d) not in sys.path:
+                    sys.path.insert(0, str(d))
+            pipe = joblib.load(Path(folder) / file)
+            _patch_old_imputers(pipe)
+            slot["pipe"], slot["key"] = pipe, key
+        return slot["pipe"]
 
 
 def load_for_page():
-    """Load the saved model + settings, or show a clear message and return None."""
     gone = missing_files([MODEL_FILE, SETTINGS_FILE])
     if gone:
         need_files(gone, "This page")
         return None
     try:
-        with loading("Loading the trained model…", "Waking up the prediction engine"):
-            stamp = max((Path(folder) / n).stat().st_mtime for n in (MODEL_FILE, SETTINGS_FILE))
-            return load_model(folder, stamp)
-    except Exception as e:      # usually a missing stats19_models.py or a library-version mismatch
-        st.error("The saved model could not be loaded. Check that `stats19_models.py` is in the same folder as app.py "
-                 "and that scikit-learn, catboost, lightgbm, xgboost and imbalanced-learn have the same versions as in the "
-                 f"notebook (see the versions in {SETTINGS_FILE}). Details: {type(e).__name__}: {e}")
+        return read_json(SETTINGS_FILE, folder, stamp(SETTINGS_FILE))
+    except Exception as e:
+        st.error(f"Could not read model settings: {type(e).__name__}: {e}")
         return None
-
 
 def model_columns(pipe, settings):
     """The predictors the saved model expects, in order."""
@@ -1261,23 +970,9 @@ def light_code(when, hour):
     return 1.0 if (12 - day_len / 2) <= hour + 0.5 < (12 + day_len / 2) else 4.0
 
 
-@st.cache_data(show_spinner=False)
 def cluster_lookup(folder, stamp):
-    """Hotspot_Cluster comes from latitude and longitude, which this page does not ask for. Use the most common cluster of the
-    chosen police force area (and urban or rural type) in the data."""
-    out = {"area": {}, "force": {}, "all": float("nan")}
-    if not (has("Hotspot_Cluster") and has("police_force")):
-        return out
-    hc = acc.dropna(subset=["Hotspot_Cluster"])
-    if hc.empty:
-        return out
-    mode = lambda s_: float(s_.mode().iloc[0])
-    out["all"] = mode(hc["Hotspot_Cluster"])
-    out["force"] = hc.groupby("police_force")["Hotspot_Cluster"].agg(mode).to_dict()
-    if has("urban_or_rural_area"):
-        out["area"] = hc.groupby(["police_force", "urban_or_rural_area"])["Hotspot_Cluster"].agg(mode).to_dict()
-    return out
-
+    # Exact modes derived from the full original dataset, stored in the compact profile.
+    return predict_profile["clusters"]
 
 def derived_values(r):
     """The predictors the notebook builds from other columns (Chapter 3.6.2), computed the same way."""
@@ -1317,9 +1012,10 @@ def feature_widgets(prefix, cols, settings, skip=()):
     """One widget per model predictor that is not date or hour. Returns {predictor: value}."""
     cat_opts = settings.get("categorical_options", {})
     ranges = settings.get("numeric_ranges", {})
-    binary = set(settings.get("binary_features") or [c for c in cols if c in acc.columns and c not in INT_WIDGETS
-                                                      and c not in ("speed_limit",) and c not in ENGINEERED_RAW
-                                                      and pd.api.types.is_numeric_dtype(acc[c]) and acc[c].dropna().isin([0, 1]).all()])
+    features = predict_profile["features"]
+    binary = set(settings.get("binary_features") or [c for c in cols if c in features and c not in INT_WIDGETS
+                                                      and c != "speed_limit" and c not in ENGINEERED_RAW
+                                                      and features[c]["binary"]])
     vals = {}
     todo = [f for f in cols if f not in TIME_FEATS and f not in skip and f not in ENGINEERED_RAW]
     groups = [(t, [f for f in fs if f in todo]) for t, fs in GROUPS]
@@ -1332,12 +1028,14 @@ def feature_widgets(prefix, cols, settings, skip=()):
         with tab_box:
             for f in feats:
                 key, label = f"{prefix}_{f}", fname(f)
-                if f in cat_opts or (f in acc.columns and f not in INT_WIDGETS and f != "speed_limit" and f not in binary
+                if f in cat_opts or (f in features and f not in INT_WIDGETS and f != "speed_limit" and f not in binary
                                      and f in CODE_LABELS):
                     opts = [int(v) if float(v).is_integer() else float(v) for v in
-                            (cat_opts.get(f) or sorted(acc[f].dropna().unique()))]
+                            (cat_opts.get(f) or features.get(f, {}).get("options", []))]
                     opts = sorted(opts, key=lambda v, f=f: code_label(f, v)) if f == "police_force" else sorted(opts)
-                    mode = acc[f].mode().iloc[0] if (f in acc.columns and acc[f].notna().any()) else opts[0]
+                    mode = features.get(f, {}).get("mode")
+                    if mode is None:
+                        mode = opts[0]
                     idx = opts.index(int(mode)) if int(mode) in opts else 0
                     vals[f] = float(st.selectbox(label, opts, index=idx, key=key,
                                                  format_func=lambda v, f=f: code_label(f, v)))
@@ -1345,7 +1043,7 @@ def feature_widgets(prefix, cols, settings, skip=()):
                     vals[f] = float(st.selectbox(label + " (mph)", SPEED_LIMITS, index=1, key=key))
                 elif f in INT_WIDGETS:
                     lo, hi, dflt = INT_WIDGETS[f]
-                    med = ranges.get(f, {}).get("median", acc[f].median() if f in acc.columns else None)
+                    med = ranges.get(f, {}).get("median", features.get(f, {}).get("median"))
                     if med is not None and lo <= med <= hi and f.endswith("_age"):
                         dflt = int(round(med))
                     vals[f] = float(st.number_input(label, lo, hi, dflt, step=1, key=key))
@@ -1353,14 +1051,14 @@ def feature_widgets(prefix, cols, settings, skip=()):
                     vals[f] = float(st.checkbox(label, key=key))
                 else:
                     r_ = ranges.get(f, {})
-                    vals[f] = float(st.number_input(label, value=float(r_.get("median", acc[f].median() if f in acc.columns else 0.0)), key=key))
+                    vals[f] = float(st.number_input(label, value=float(r_.get("median", features.get(f, {}).get("median", 0.0))), key=key))
     if "youngest_driver_age" in vals and "oldest_driver_age" in vals and vals["youngest_driver_age"] > vals["oldest_driver_age"]:
         st.warning("The youngest driver cannot be older than the oldest driver; the model will still score it.")
     return vals
 
 
 def base_rates(classes):
-    base = acc["Severity"].value_counts(normalize=True).reindex(classes).fillna(0)
+    base = predict_profile["rates"].reindex(classes).fillna(0)
     fs = [c for c in classes if c <= 2]
     return base, float(base[fs].sum())
 
@@ -1398,12 +1096,19 @@ def map_view(d, width_px=1000, height_px=480):
 
 def uk_map(df, mode="Points", height=480):
     """Map of Great Britain that opens fitted to the collisions shown (dots, or a density heat map)."""
-    d = df.dropna(subset=["latitude", "longitude"])
-    d = d[d["latitude"].between(*GB_LAT) & d["longitude"].between(*GB_LON)]
+    if not {"latitude", "longitude"} <= set(df.columns):
+        st.info("The data export does not contain map coordinates.")
+        return
+    valid = df["latitude"].between(*GB_LAT) & df["longitude"].between(*GB_LON)
+    d = df.loc[valid, ["latitude", "longitude", "Severity Label"]]
     if d.empty:
         st.info("No collisions with a map position match these filters.")
         return
     center, zoom = map_view(d)
+    total = len(d)
+    limit = MAP_HEAT_LIMIT if mode == "Heat map" else MAP_POINT_LIMIT
+    if total > limit:
+        d = d.sample(limit, random_state=1)
     if mode == "Heat map":
         kw = dict(lat="latitude", lon="longitude", radius=9, center=center, zoom=zoom,
                   color_continuous_scale=[[0, "rgba(242,169,0,0)"], [0.4, ACCENT], [0.75, ORANGE], [1, RED]])
@@ -1411,7 +1116,6 @@ def uk_map(df, mode="Points", height=480):
         fig = (fn(d, map_style="carto-positron", **kw) if fn else px.density_mapbox(d, mapbox_style="carto-positron", **kw))
         fig.update_coloraxes(showscale=False)
     else:
-        d = d.sample(min(len(d), 5000), random_state=1)
         kw = dict(lat="latitude", lon="longitude", color="Severity Label", color_discrete_map=SEV_COLOR,
                   category_orders={"Severity Label": SEV_ORDER[::-1]}, center=center, zoom=zoom, opacity=0.8,
                   hover_name="Severity Label", hover_data={"latitude": False, "longitude": False, "Severity Label": False})
@@ -1422,8 +1126,8 @@ def uk_map(df, mode="Points", height=480):
     fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), legend=dict(orientation="h", y=1.0, x=0, title=None,
                                                                     bgcolor="rgba(255,255,255,.75)", font=dict(color="#222")))
     show(fig)
-    if mode == "Points":
-        st.caption(f"Showing {min(len(d), 5000):,} of {len(d):,} collisions.")
+    st.caption(f"Map shows {len(d):,} of {total:,} matching collisions with valid coordinates."
+               + (" Random visualization sample; all statistics use the full filtered data." if len(d) < total else ""))
 
 
 SEV_CODE = {v: k for k, v in SEV_LABEL.items()}
@@ -1454,13 +1158,13 @@ def category_table(df, label, min_n=100):
     d = df[[col, "Severity"]].dropna().copy()
     if col == "speed_limit":
         d = d[d[col] > 0]
-        d["Group"] = d[col].astype(int).astype(str) + " mph"
+        d["Group"] = pd.Categorical(d[col].map(lambda x: f"{int(x)} mph"))
     else:
-        d["Group"] = d[col].astype(str)
+        d["Group"] = d[col].astype("category")
         d = d[d["Group"] != "Unknown"]
-    d["Fatal"] = (d["Severity"] == 1).astype(float)
-    d["Serious"] = (d["Severity"] == 2).astype(float)
-    tab = d.groupby("Group").agg(Fatal=("Fatal", "mean"), Serious=("Serious", "mean"), n=("Fatal", "size"))
+    d["Fatal"] = d["Severity"] == 1
+    d["Serious"] = d["Severity"] == 2
+    tab = d.groupby("Group", observed=True).agg(Fatal=("Fatal", "mean"), Serious=("Serious", "mean"), n=("Fatal", "size"))
     tab = tab[tab["n"] >= min_n]
     if tab.empty:
         return None
@@ -1525,7 +1229,7 @@ def trend_chart(df, by, measure, height=330):
     """Line chart: collisions, or the Serious share (top) and Fatal share (bottom), by year, month or hour.
     Serious and Fatal get their own panel and scale, because Fatal is so rare it would look flat on one scale.
     The peak is marked, and for hours the rush-hour periods are shaded."""
-    d = df.dropna(subset=[by])
+    d = df[[by, "Severity"]].dropna(subset=[by])
     g = d.groupby(by)["Severity"]
     if measure == "Collisions":
         t = g.size().rename("Collisions").reset_index()
@@ -1586,25 +1290,27 @@ def dashboard_filters():
             forces_sel = c1.multiselect("Police force area", sorted(acc["police_force_label"].unique()), placeholder="All areas")
         if has("weather_conditions"):
             weather_opts = (acc.loc[acc["weather_conditions_label"] != "Unknown", "weather_conditions_label"]
-                            .value_counts().index.tolist())
+                            .value_counts().loc[lambda counts: counts > 0].index.tolist())
             weather_sel = c2.multiselect("Weather", weather_opts, placeholder="All weather")
         hours = c3.slider("Hour of day", 0, 23, (0, 23), help="0 = midnight, 17 = 5 pm")
         days = c4.selectbox("Days", ["All days", "Weekdays", "Weekends"])
         if has("Year") and YEARS[0] < YEARS[1]:
             yrs = c5.slider("Year", YEARS[0], YEARS[1], (YEARS[0], YEARS[1]))
         st.caption("Leave a filter empty to include everything. Every number, chart and the map below follow these filters.")
-    f = acc
+    # Combine filters into one boolean mask: no repeated full-frame copies.
+    mask = acc["Hour"].between(hours[0], hours[1])
     if forces_sel:
-        f = f[f["police_force_label"].isin(forces_sel)]
+        mask &= acc["police_force_label"].isin(forces_sel)
     if weather_sel:
-        f = f[f["weather_conditions_label"].isin(weather_sel)]
-    f = f[f["Hour"].between(hours[0], hours[1])]
-    if days == "Weekdays":
-        f = f[f["Weekend"] == 0]
-    elif days == "Weekends":
-        f = f[f["Weekend"] == 1]
+        mask &= acc["weather_conditions_label"].isin(weather_sel)
+    if days == "Weekdays" and has("Weekend"):
+        mask &= acc["Weekend"] == 0
+    elif days == "Weekends" and has("Weekend"):
+        mask &= acc["Weekend"] == 1
     if yrs:
-        f = f[f["Year"].between(yrs[0], yrs[1])]
+        mask &= acc["Year"].between(yrs[0], yrs[1])
+    f = acc if mask.all() else acc.loc[mask]
+
     if f.empty:
         st.warning("No collisions match these filters. Try removing one.")
         return None
@@ -1635,10 +1341,12 @@ def key_point(text, ch=None):
 
 
 def overview():
+    if not init_page("dashboard"):
+        return
     with keyed("page_overview"):
         hero("Dashboard", "What the collision data shows",
              "Every collision ends as Slight, Serious or Fatal. Start with the summary, then the severity mix, the map and the trend.",
-             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra=scene_html())
+             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra="")
         with st.expander("Filters (optional) · the cards, charts and map below follow them", expanded=False):
             f = dashboard_filters()
         if f is None:
@@ -1683,7 +1391,7 @@ def overview():
 
         # ---- 2. map | trend (side by side)
         section("Where and when", None, n="2")
-        key_point("The map shows where every recorded collision is (colour = severity); the trend shows the busy periods. "
+        key_point("The map shows a capped sample of matching collision locations (colour = severity); the trend uses every matching record. "
                   "They are the visual modules listed in Chapter 3.10.", "3.10")
         left, right = panel_pair([1, 1], 700)
         with left:
@@ -1692,7 +1400,7 @@ def overview():
                 mode = st.radio("Map style", ["Points", "Heat map"], horizontal=True)
                 uk_map(f, mode, height=440)
                 if mode == "Heat map":
-                    st.caption("Brighter areas = more collisions.")
+                    st.caption("Brighter areas = higher collision density in the displayed sample.")
         with right:
             if True:
                 st.markdown("**When collisions happen**")
@@ -1705,8 +1413,17 @@ def overview():
         keep = [c for c in ("collision_index", "Year", "police_force_label", "weather_conditions_label",
                             "light_conditions_label", "speed_limit", "Hour", "Weekday", "Severity Label",
                             "latitude", "longitude") if c in f.columns]
-        st.download_button("Download the matching collisions (CSV)", f[keep].to_csv(index=False).encode("utf-8"),
-                           "accidentiq_filtered_collisions.csv", "text/csv")
+        # Generate CSV only on demand rather than on every filter change.
+        # The fallback also avoids eager serialization on earlier Streamlit versions.
+        version = tuple(int(x) for x in st.__version__.split(".")[:2])
+        if version >= (1, 54):
+            st.download_button("Download the matching collisions (CSV)",
+                               data=lambda: f[keep].to_csv(index=False).encode("utf-8"),
+                               file_name="accidentiq_filtered_collisions.csv", mime="text/csv",
+                               on_click="ignore")
+        elif st.button("Prepare matching collisions CSV"):
+            st.download_button("Download CSV", f[keep].to_csv(index=False).encode("utf-8"),
+                               "accidentiq_filtered_collisions.csv", "text/csv", on_click="ignore")
 
 
 # ---------------------------------------------------------------- model switcher (Predict page)
@@ -1725,15 +1442,6 @@ def available_models():
     return ok
 
 
-@st.cache_resource(show_spinner=False)
-def load_model_file(folder, file, stamp):
-    import joblib
-    for d in (Path(folder), HERE):
-        if str(d) not in sys.path:
-            sys.path.insert(0, str(d))
-    pipe = joblib.load(Path(folder) / file)
-    _patch_old_imputers(pipe)
-    return pipe
 
 
 def method_of(name):
@@ -1745,8 +1453,8 @@ def model_stats(name):
     return pick_row(T, name, method_of(name))
 
 
-def choose_model(best_pipe):
-    """Model picker + ONE card describing the model in use (name, balancing, test scores). Returns (name, pipe)."""
+def choose_model():
+    """Select and load only one model; return its name and fitted pipeline."""
     card = st.empty()                                   # filled below, once the choice is known (shown above the picker)
     avail = available_models()
     options = [m for m in MODELS if m in avail] or [best_model]
@@ -1758,16 +1466,23 @@ def choose_model(best_pipe):
     if missing:
         st.caption(f"Only the selected model is saved so far. To switch to {', '.join(missing)}, run the extra notebook cell 14b "
                    "(it writes one .joblib file per model) and copy those files into the data folder.")
-    name, pipe = best_model, best_pipe
-    if pick != best_model and pick in avail:
+    name = pick
+    try:
+        with loading(f"Loading {name}…"):
+            file = avail.get(name, MODEL_FILE)
+            pipe = load_model_file(folder, file, stamp(file))
+    except Exception as e:
+        if name == best_model:
+            st.error(f"The selected model could not be loaded: {type(e).__name__}: {e}. Check stats19_models.py and the notebook library versions.")
+            return None
+        st.warning(f"{name} could not be loaded ({type(e).__name__}: {e}). Trying the selected model instead.")
+        name = best_model
         try:
-            with loading(f"Loading {pick}…", "Switching the prediction engine"):
-                stamp = (Path(folder) / avail[pick]).stat().st_mtime
-                pipe = load_model_file(folder, avail[pick], stamp)
-            name = pick
-        except Exception as e:
-            pipe = best_pipe
-            st.error(f"{pick} could not be loaded ({type(e).__name__}: {e}). Showing the selected model instead.")
+            with loading(f"Loading {name}…"):
+                pipe = load_model_file(folder, MODEL_FILE, stamp(MODEL_FILE))
+        except Exception as fallback:
+            st.error(f"The selected model could not be loaded: {type(fallback).__name__}: {fallback}")
+            return None
     is_best = name == best_model
     badge = "Selected model" if is_best else "Alternative model"
     sub = (f"{html.escape(method_of(name))} + decision rule"
@@ -1851,17 +1566,32 @@ def whatif_tab(pipe, cols, vals, when, hour):
 
 
 def predictor():
+    if not init_page("predict"):
+        return
+    # Serialize model switching and prediction so another session cannot retain or replace
+    # an old model while this session is scoring it.
+    with model_slot()["lock"]:
+        predictor_content()
+
+
+def predictor_content():
+    global predict_profile
     with keyed("page_predict"):
         hero("What if", "Classify the severity of a collision",
              "Describe a collision on the left. The model shows which severity level the details point to. "
              "Driver, vehicle and pedestrian details are only known after a collision has been recorded, so this is a "
              "what-if tool for recorded or imagined collisions, not an early warning.")
-        loaded = load_for_page()
-        if loaded is None:
+        settings = load_for_page()
+        if settings is None:
             return
-        best_pipe, settings = loaded
-        chosen, pipe = choose_model(best_pipe)
+        selected = choose_model()
+        if selected is None:
+            return
+        chosen, pipe = selected
         cols = model_columns(pipe, settings)
+        with st.spinner("Preparing input defaults…"):
+            predict_profile = predictor_profile(folder, FILE_ACC, stamp(FILE_ACC), tuple(sorted(set(ui_columns(cols)))),
+                                                tuple(sorted(settings.get("categorical_options", {}))))
         left, right = st.columns([2, 3], gap="large")
         with left:
             with st.container(border=True):
@@ -1875,10 +1605,10 @@ def predictor():
                                "police force area and the urban or rural choice (the most common cluster there in the data).")
         with right:
             st.markdown('<div class="pn-title">2 · Read the result</div>', unsafe_allow_html=True)
-            t1, t2 = st.tabs(["Prediction", "What if: day and year"])
-            with t1:
+            view = st.radio("Result view", ["Prediction", "What if: day and year"], horizontal=True, label_visibility="collapsed")
+            if view == "Prediction":
                 predict_tab(pipe, cols, vals, when, hour, chosen)
-            with t2:
+            else:
                 whatif_tab(pipe, cols, vals, when, hour)
 
 
@@ -1963,7 +1693,7 @@ def experiment_grid_floors():
     R = RULE_ALL.copy()
     N, n_ok = len(R), int(R["Eligible"].sum())
     n_acc = int((R["Accuracy"] >= ACC_FLOOR - 1e-9).sum())
-    _p = acc["Severity"].value_counts(normalize=True)      # class shares, for the plain-language reasons below
+    _p = severity_rates      # class shares, for the plain-language reasons below
     _rand_acc, _rand_ser = float((_p ** 2).sum()), float(_p.get(2, 0.0))
     R["Label"] = R["Model"].astype(str) + " · " + R["Method"].astype(str)
     is_c = ((R["Model"] == best_model) & (R["Method"] == best_method)).tolist()
@@ -2210,6 +1940,8 @@ def evidence_expanders():
 
 
 def model_page():
+    if not init_page("model"):
+        return
     with keyed("page_model"):
         hero("The model", "How well does the model work?",
              "How the final model scored on collisions it had never seen, and what to watch out for.")
@@ -2222,7 +1954,8 @@ def model_page():
         section("What drives it", None, n="4")
         drivers_row()
         section("Evidence for questions", "Collapsed so the page stays short. Open only if asked.", n="5")
-        evidence_expanders()
+        if st.checkbox("Show supporting evidence and extra charts", key="model_extra"):
+            evidence_expanders()
 
 
 # ================================================================= navigation (3 pages)
