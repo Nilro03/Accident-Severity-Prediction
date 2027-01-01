@@ -1,10 +1,11 @@
 """
-AccidentIQ — FYP presentation edition v7.
+AccidentIQ — FYP presentation edition v7.1 (interactive dashboard).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
-Dashboard and Model summaries open without the exported CSVs. Live exploration
-and real CatBoost prediction still require the matching original notebook exports.
+The Dashboard opens the interactive charts automatically when a valid collision CSV is present.
+It falls back to clearly labelled reported summary figures if no usable export is present.
+The Model summary opens without CSVs. Real CatBoost prediction requires matching notebook exports.
 Run: streamlit run app.py
 Keep stats19_models.py and requirements.txt from the training environment.
 Put notebook exports in data/ beside app.py (or STATS19_DIR).
@@ -1784,7 +1785,7 @@ def dashboard_filters():
         days = c4.selectbox("Days", ["All days", "Weekdays", "Weekends"])
         if has("Year") and YEARS[0] < YEARS[1]:
             yrs = c5.slider("Year", YEARS[0], YEARS[1], (YEARS[0], YEARS[1]))
-        st.caption("Leave a filter empty to include everything. Every number, chart and the map below follow these filters.")
+        st.caption("Leave a filter empty to include everything. Live severity cards, comparison, map and trend follow these filters.")
     # Combine filters into one boolean mask: no repeated full-frame copies.
     mask = acc["Hour"].between(hours[0], hours[1])
     if forces_sel:
@@ -1853,87 +1854,139 @@ def report_factors_chart():
     return style(fig, 320)
 
 
+def dashboard_source():
+    """Prefer the live 500K dataset. If it fails, try another real export; never invent records."""
+    required = ("collision_index", "collision_severity", "Hour", "day_of_week")
+    issues = []
+    for name in export_candidates(PRIMARY_ACC, "STATS19_Streamlit_Cleaned_150K.csv"):
+        path = Path(folder) / name
+        if not path.is_file():
+            issues.append(f"{name}: not found")
+            continue
+        try:
+            version = stamp(name)
+            problem = csv_export_issue(folder, name, version, required)
+            if problem:
+                issues.append(f"{name}: {problem}")
+                continue
+            frame = dashboard_frame(folder, name, version)
+            return name, frame, issues
+        except (ExportReadError, OSError) as exc:
+            issues.append(f"{name}: could not be loaded ({type(exc).__name__})")
+    return None, None, issues
+
+
+def severity_kpis(counts, total, report=False):
+    """Four prominent cards using the actual filtered counts or explicitly reported totals."""
+    total = int(total)
+    k1,k2,k3,k4 = st.columns(4)
+    k1.metric("Total collisions" if report else "Matching collisions", f"{total:,}")
+    for box, label in zip((k2,k3,k4), ("Fatal","Serious","Slight")):
+        count = int(counts.get(label,0))
+        box.metric(label, f"{count:,}", f"{count/max(total,1):.2%} of collisions",delta_color="off")
+
+
 def overview():
-    """Default presentation summary: no CSVs and no trained model need to be loaded."""
+    """The original animated dashboard layout, with live charts open by default."""
     with keyed("page_overview"):
-        hero("Dashboard", "Traffic accident severity prediction",
-             "Explore the imbalance problem, identify important predictors and classify recorded collisions using machine learning.",
-             chips=["UK STATS19 · 2006–2025", "500,000 collisions", "FYP · RO1–RO3"], extra=scene_html())
-        st.caption("Reported study figures • FYP thesis, Chapters 3–4 and A2 exhibition poster.")
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Collisions analysed", "500,000")
-        k2.metric("Predictors", "25")
-        k3.metric("Models compared", "3")
-        k4.metric("Experiments", "15", help="Three models × five imbalance options.")
-        section("Why severity is difficult to predict", None, n="1")
-        left, right = panel_pair([1,1])
-        with left:
-            st.markdown("**Collision severity distribution**")
-            show(report_severity_chart())
-            st.caption("Slight 82.27% · Serious 16.40% · Fatal 1.33%. Source: thesis severity distribution.")
-        with right:
-            st.markdown("**Top 3 severity predictors · RO1**")
-            show(report_factors_chart())
-            st.caption("Approximate permutation importance from the final CatBoost model. Importance indicates model reliance, not causation.")
-        key_point("Most collisions are Slight; a model that always says Slight can be accurate while missing every Fatal and Serious collision.")
-        section("Research methodology", None, n="2")
-        for box, number, label, detail in zip(st.columns(5), ["1","2","3","4","5"],
-                      ["Collect","Prepare","Balance","Develop","Evaluate"],
-                      ["UK STATS19, 2006–2025","Clean, link, select 25 predictors","5 options; training folds only",
-                       "Random Forest, LightGBM, CatBoost","80:20 split; 100,000 unseen test cases"]):
-            glass(box,number,label,detail)
-        st.caption("CRISP-DM approach • thesis Chapter 3.")
-        section("Explore collision patterns", "Optional live data dashboard", n="3")
-        if st.checkbox("Open interactive map, charts and filters", key="show_live_dashboard"):
-            live_dashboard()
+        hero("Dashboard", "Explore UK road collisions",
+             "Explore how severe collisions are, which conditions are associated with higher severity, and where and when collisions occur.",
+             chips=["UK STATS19 · Great Britain","2006–2025 study period","Fatal · Serious · Slight"],
+             extra=scene_html())
+        with loading("Loading collision dashboard…", "Preparing the interactive charts"):
+            name, frame, issues = dashboard_source()
+        if name is None:
+            reported_dashboard(issues)
         else:
-            st.caption("Open this when you want to explore the original collision records. The research summary above opens without the dataset.")
+            live_dashboard(name, frame)
 
 
-def live_dashboard():
-    """Load the original collision dataset only when requested."""
+def reported_dashboard(issues):
+    """Keep the presentation usable when an actual CSV is missing or unreadable."""
+    st.warning("Live collision records are unavailable. Displaying the documented FYP study summary; the interactive map and filters require a valid dataset.")
+    severity_kpis(REPORT_COUNTS, sum(REPORT_COUNTS.values()), report=True)
+    section("Severity distribution and key factors", None, n="1")
+    left,right=panel_pair([1,1])
+    with left:
+        st.markdown("**Collision severity distribution**")
+        show(report_severity_chart())
+        st.caption("Observed study totals: 500,000 collisions. Source: thesis and exhibition poster.")
+    with right:
+        st.markdown("**Top 3 severity predictors**")
+        show(report_factors_chart())
+        st.caption("Reported CatBoost permutation importance; importance is not causation.")
+    key_point("Slight collisions dominate. The Model page explains how CatBoost improves detection of the minority classes.")
+    with st.expander("Live data status · restore the interactive charts", expanded=False):
+        for issue in issues:
+            st.markdown(f"- {issue}")
+        st.info("Replace the incomplete CSV with the original 500K notebook export (CSV or CSV.gz), or use the valid 150K export. Once available, the interactive dashboard will open automatically.")
+
+
+def live_dashboard(name, frame):
+    """Full interactive dashboard; only collision columns are loaded, not model weights."""
     global FILE_ACC, acc, YEARS
-    name = select_export(export_candidates(PRIMARY_ACC, "STATS19_Streamlit_Cleaned_150K.csv"),
-                         ("collision_index", "collision_severity", "Hour", "day_of_week"), "collision dataset")
-    if name is None:
-        return
-    FILE_ACC = name
-    try:
-        with loading("Loading collision records…", "Reading the selected columns only"):
-            acc = dashboard_frame(folder, name, stamp(name))
-    except ExportReadError as exc:
-        st.error(str(exc))
-        return
-    YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") and acc["Year"].notna().any() else ("?", "?")
-    st.caption(f"Live dataset: {name} · {len(acc):,} records. Figures below follow the filters; the reported research figures above do not.")
-    with st.expander("Filter collisions", expanded=False):
+    FILE_ACC, acc = name, frame
+    YEARS = (int(acc["Year"].min()), int(acc["Year"].max())) if has("Year") and acc["Year"].notna().any() else ("?","?")
+    if "150K" in name:
+        st.warning(f"Using {name}, the older collision export. The live charts reflect this dataset, not the 500K study.")
+    else:
+        st.caption(f"Live data · {len(acc):,} collision records · {YEARS[0]}–{YEARS[1]}")
+    with st.expander("Filters · area, weather, hour, days and year", expanded=False):
         f = dashboard_filters()
     if f is None:
         return
-    a,b,c,d = st.columns(4)
-    a.metric("Matching collisions", f"{len(f):,}")
-    b.metric("Fatal", f"{(f['Severity']==1).mean():.2%}")
-    c.metric("Serious", f"{(f['Severity']==2).mean():.2%}")
-    d.metric("Slight", f"{(f['Severity']==3).mean():.2%}")
-    left,right = panel_pair([1,1])
-    with left:
-        st.markdown("**Where collisions occur**")
-        mode = st.radio("Map style", ["Points","Heat map"], horizontal=True)
-        uk_map(f,mode,height=410)
-    with right:
-        st.markdown("**When collisions occur**")
-        by, measure = trend_controls(st,"ov_trend")
-        if by:
-            show(trend_chart(f,by,measure,height=410))
-    dims = [d_ for d_,c_ in BAR_DIMS.items() if c_ in f.columns]
-    if dims:
-        dim = st.radio("Compare severity by",dims,horizontal=True,key="ov_dim")
-        fig, table = severity_by_category(f,dim,height=320,avg=(f["Severity"]<=2).mean())
-        if fig is not None:
-            show(fig)
-            st.caption("Serious or Fatal share within each category; dashed line = overall share.")
+    # Row 1 — matching counts, followed by an imbalance chart and comparison
+    counts = f["Severity Label"].value_counts().reindex(SEV_ORDER).fillna(0)
+    severity_kpis(counts,len(f))
+    section("Severity and risk conditions", None, n="1")
+    key_point(f"<b>{(f['Severity']==3).mean():.1%}</b> of matching collisions are Slight. "
+              "Compare the severity distribution and the conditions associated with more severe collisions.")
+    pie_box, conditions_box = panel_pair([1,1])
+    with pie_box:
+        st.markdown("**Collision severity distribution**")
+        show(severity_pie(f,350))
+        st.caption("Fatal = fatal injury · Serious = serious injury · Slight = slight injury.")
+    with conditions_box:
+        st.markdown("**Which conditions have higher severity?**")
+        dims = [d for d,c in BAR_DIMS.items() if c in f.columns]
+        if dims:
+            dim = st.radio("Compare by",dims,horizontal=True,key="ov_dim",label_visibility="collapsed")
+            fig, table = severity_by_category(f,dim,height=310,avg=(f["Severity"]<=2).mean())
+            if fig is not None:
+                show(fig)
+                st.caption("Fatal + Serious share. Dashed line = average across matching collisions.")
+            else:
+                st.info("Too few matching collisions for a reliable category comparison.")
         else:
-            st.info("Too few matching collisions to compare these categories.")
+            st.info("No road or weather comparison columns are available in this export.")
+    # Row 2 — the original map and trend visualizations, open immediately.
+    section("Where and when collisions happen",None,n="2")
+    left,right=panel_pair([1,1])
+    with left:
+        st.markdown("**Collision locations**")
+        mode=st.radio("Map style",["Points","Heat map"],horizontal=True,key="ov_map_style",label_visibility="collapsed")
+        uk_map(f,mode,height=430)
+        if mode=="Heat map":
+            st.caption("Brighter areas show greater density in the displayed sample.")
+    with right:
+        st.markdown("**Collision trends**")
+        by,measure=trend_controls(st,"ov_trend",default="Year")
+        if by and f[by].notna().any():
+            show(trend_chart(f,by,measure,height=430))
+            st.caption("Change period or measure to explore all matching collisions.")
+        else:
+            st.info("No valid time values match these filters.")
+    # Keep the research finding concise and visibly separate from filter-driven charts.
+    section("Top severity predictors",None,n="3")
+    chart, takeaway=panel_pair([3,2])
+    with chart:
+        st.markdown("**Reported CatBoost feature importance**")
+        show(report_factors_chart())
+    with takeaway:
+        st.markdown("**Key findings**")
+        glass(st,"","Pedestrian involvement","Highest reported permutation importance (approximately 0.045).")
+        glass(st,"","Motorcycles & vehicle count","Also important inputs for classifying recorded collisions.")
+        st.caption("Thesis Figure 4.5 and exhibition poster. These are fixed research results, not affected by the live filters; importance is not causation.")
     keep = [c for c in ("collision_index","Year","police_force_label","weather_conditions_label",
                          "light_conditions_label","speed_limit","Hour","Weekday","Severity Label",
                          "latitude","longitude") if c in f.columns]
