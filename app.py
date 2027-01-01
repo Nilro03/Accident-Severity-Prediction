@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.1 (interactive dashboard).
+AccidentIQ — FYP presentation edition v7.2 (clean metric cards and focused model page).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -681,6 +681,27 @@ __ANIM__
  .veh.a{transform:translateX(-16px) rotate(-5deg);}
  .veh.b{transform:translateX(16px) rotate(5deg);}
  .badge.first{opacity:1;transform:translate(-50%,0);}}
+
+/* Equal-size responsive metric cards. Deltas are semantic, not severity shares. */
+.ai-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:8px 0 18px;}
+.ai-kpi{min-width:0;min-height:140px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+        padding:14px 16px;border:1px solid var(--line);border-top:4px solid var(--kpi-accent,var(--accent));border-radius:6px;background:var(--card);
+        box-shadow:0 3px 12px rgba(0,0,0,.045);}
+.ai-kpi-label{font-family:var(--mono);font-weight:600;font-size:.72rem;letter-spacing:.025em;text-transform:uppercase;line-height:1.25;}
+.ai-kpi-value{font-family:var(--disp);font-weight:800;font-size:clamp(1.65rem,2.6vw,2.55rem);line-height:1.05;margin:10px 0 9px;
+              white-space:nowrap;font-variant-numeric:tabular-nums;}
+.ai-kpi-bottom{min-height:45px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;width:100%;}
+.ai-kpi-note{font-size:.75rem;line-height:1.3;opacity:.75;}
+.ai-delta{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:.81rem;font-weight:700;
+          line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
+.ai-delta.down{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;}
+.ai-delta.neutral{background:var(--card);color:inherit;border:1px solid var(--line);}
+.ai-rule-strip{display:flex;flex-wrap:wrap;gap:7px;margin:.5rem 0 .65rem;align-items:center;}
+.ai-rule-strip span{padding:6px 11px;border-radius:5px;border:1px solid var(--line);background:var(--card);font-size:.89rem;}
+.ai-rule-strip b{font-variant-numeric:tabular-nums;}
+@media(max-width:800px){.ai-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.ai-kpi{min-height:132px;padding:12px;}}
+@media(max-width:360px){.ai-kpi-grid{grid-template-columns:1fr;}.ai-kpi-value{font-size:2rem;}}
 </style>
 """
 
@@ -1876,14 +1897,35 @@ def dashboard_source():
     return None, None, issues
 
 
+def delta_badge(text, direction="neutral"):
+    """Positive metric change = green, negative = red; proportions use neutral styling."""
+    direction = direction if direction in ("up", "down", "neutral") else "neutral"
+    arrow = {"up":"↑ ", "down":"↓ ", "neutral":""}[direction]
+    return f'<span class="ai-delta {direction}">{html.escape(arrow+str(text))}</span>' if text else ""
+
+
+def metric_cards(items):
+    """Uniform cards; items use label, value, badge, direction, note, optional accent."""
+    cards=[]
+    for label,value,badge,direction,note,accent in items:
+        color=accent if accent in (ACCENT,RED,ORANGE,GREEN,CYAN) else ACCENT
+        cards.append(
+            f'<div class="ai-kpi" style="--kpi-accent:{color}">'
+            f'<div class="ai-kpi-label">{html.escape(str(label))}</div>'
+            f'<div class="ai-kpi-value">{html.escape(str(value))}</div>'
+            f'<div class="ai-kpi-bottom">{delta_badge(badge,direction)}'
+            f'<span class="ai-kpi-note">{html.escape(str(note))}</span></div></div>')
+    st.markdown('<div class="ai-kpi-grid">'+''.join(cards)+'</div>',unsafe_allow_html=True)
+
+
 def severity_kpis(counts, total, report=False):
-    """Four prominent cards using the actual filtered counts or explicitly reported totals."""
-    total = int(total)
-    k1,k2,k3,k4 = st.columns(4)
-    k1.metric("Total collisions" if report else "Matching collisions", f"{total:,}")
-    for box, label in zip((k2,k3,k4), ("Fatal","Serious","Slight")):
-        count = int(counts.get(label,0))
-        box.metric(label, f"{count:,}", f"{count/max(total,1):.2%} of collisions",delta_color="off")
+    total=int(total)
+    cards=[("Total collisions" if report else "Matching collisions",f"{total:,}","","neutral",
+            "Reported study total" if report else "Current filter selection",ACCENT)]
+    for label in ("Fatal","Serious","Slight"):
+        count=int(counts.get(label,0))
+        cards.append((label,f"{count:,}",f"{count/max(total,1):.2%}","neutral","Share of collisions",SEV_COLOR[label]))
+    metric_cards(cards)
 
 
 def overview():
@@ -2123,10 +2165,6 @@ def predictor():
         hero("Predict", "Predict collision severity with CatBoost",
              "Enter the details of a recorded or hypothetical collision, run the selected model, and read the predicted severity.",
              chips=["CatBoost", "No balancing", "Tuned decision rule"])
-        a,b,c=st.columns(3)
-        glass(a,"1","Enter details","Choose involvement, road, weather, location and time.")
-        glass(b,"2","Run CatBoost","The saved model and its tuned rule classify the collision.")
-        glass(c,"3","Read the result","Fatal, Serious or Slight, with model scores.")
         st.caption("This is a classification demonstration of recorded collisions, not a forecast of future accidents.")
         if not st.checkbox("Start live CatBoost prediction", key="start_live_prediction"):
             return
@@ -2478,9 +2516,9 @@ def evidence_expanders():
             d_ = dr.iloc[0]
             st.markdown("**What the decision rule changed** (test set, selected model)")
             a, b, c = st.columns(3)
-            a.metric("Fatal found: default rule", pct(d_["Fatal_recall"]), f"{(pb['Fatal_recall'] - d_['Fatal_recall']) * 100:+.0f} pts with tuned rule", delta_color="off")
-            b.metric("Balanced score: default rule", pct(d_["Macro_F1"]), f"{(pb['Macro_F1'] - d_['Macro_F1']) * 100:+.1f} pts with tuned rule", delta_color="off")
-            c.metric("Accuracy: default rule", pct(d_["Accuracy"]), f"{(pb['Accuracy'] - d_['Accuracy']) * 100:+.0f} pts with tuned rule", delta_color="off")
+            a.metric("Fatal found: default rule", pct(d_["Fatal_recall"]), f"{(pb['Fatal_recall'] - d_['Fatal_recall']) * 100:+.0f} pts with tuned rule", delta_color="normal")
+            b.metric("Balanced score: default rule", pct(d_["Macro_F1"]), f"{(pb['Macro_F1'] - d_['Macro_F1']) * 100:+.1f} pts with tuned rule", delta_color="normal")
+            c.metric("Accuracy: default rule", pct(d_["Accuracy"]), f"{(pb['Accuracy'] - d_['Accuracy']) * 100:+.0f} pts with tuned rule", delta_color="normal")
         w = (SETTINGS.get("decision_rule", {}) or {}).get("weights_fatal_serious_slight") or [pcv["Wf"], pcv["Ws"], 1.0]
         st.markdown(f"The decision rule multiplies the Fatal score by **{w[0]:.2f}** and the Serious score by **{w[1]:.2f}** before choosing. "
                     "The weights were found on training data only.")
@@ -2524,100 +2562,87 @@ def evidence_expanders():
 def model_page():
     with keyed("page_model"):
         hero("Model", "Why CatBoost was selected",
-             "The final model was chosen using training data only. Its performance was then evaluated on 100,000 unseen test collisions.",
-             chips=["3 algorithms × 5 imbalance options", "15 experiments", "CatBoost · No balancing"])
-        st.caption("Reported FYP research results • thesis Sections 3.7.4, 3.8.5, 4.3.4 and 4.4; Tables 4.5–4.8.")
-        section("Compare the approaches", None, n="1")
-        c1,c2,c3=st.columns(3)
-        glass(c1,"RF","Random Forest","Ensemble of decision trees.")
-        glass(c2,"LGB","LightGBM","Gradient boosting with efficient tree learning.")
-        glass(c3,"CB","CatBoost","Gradient boosting for structured and categorical data.")
-        st.markdown("**Five training options:** No balancing · Class weights · SMOTE · Borderline-SMOTE · RUS + SMOTENC")
-        st.caption("Resampling and weights were applied inside the training process only; test data was not balanced.")
-        section("How CatBoost won", None, n="2")
-        steps=st.columns(3)
-        glass(steps[0],"1","Tune","Tune each of the 15 combinations by cross-validation macro F1 (3-fold search on training data).")
-        glass(steps[1],"2","Score","Use 5-fold out-of-fold (OOF) predictions to tune the decision rule and calculate utility.")
-        glass(steps[2],"3","Select","Choose the highest OOF utility; tie-break by macro F1, then Fatal recall. Refit on 400,000 training records.")
-        left,right=panel_pair([3,2])
-        with left:
-            st.markdown("**Top training-only utility scores**")
+             "15 model and imbalance combinations were compared on training data. The winning model was evaluated on 100,000 unseen collisions.",
+             chips=["3 algorithms × 5 options","CatBoost · No balancing · Tuned rule"])
+        section("Model selection", None, n="1")
+        st.caption("Training-only out-of-fold (OOF) utility · higher is better · thesis Table 4.5.")
+        chart,explain=panel_pair([3,2])
+        with chart:
             labels=[f"{m} · {b}" for m,b,_ in REPORT_TOP_UTILITY]
             vals=[u for _,_,u in REPORT_TOP_UTILITY]
-            fig=go.Figure(go.Bar(x=vals,y=labels,orientation="h",text=[f"{u:.3f}" for u in vals],
-                                textposition="outside",marker_color=[ACCENT,CYAN,GREY],
-                                hovertemplate="%{y}<br>OOF utility: %{x:.3f}<extra></extra>"))
+            fig=go.Figure(go.Bar(x=vals,y=labels,orientation="h",
+                                text=[f"{u:.3f}" for u in vals],textposition="outside",
+                                marker_color=[ACCENT,CYAN,GREY],
+                                hovertemplate="%{y}<br>Training OOF utility: %{x:.3f}<extra></extra>"))
             fig.update_yaxes(autorange="reversed",title=None,automargin=True)
-            fig.update_xaxes(range=[0,.36],tickformat=".3f",title="OOF utility (higher is better)")
-            show(style(fig,300))
-            st.caption("Thesis Table 4.5. The winning margin was 0.006 over the runner-up.")
-        with right:
-            st.markdown("**Selection formula**")
+            fig.update_xaxes(range=[0,.36],tickformat=".3f",title="Training OOF utility")
+            style(fig,285)
+            fig.update_layout(margin=dict(l=10,r=25,t=12,b=42),showlegend=False)
+            show(fig)
+        with explain:
+            st.markdown('<div class="bestm"><div class="who"><span class="star">★</span><div>'
+                        '<div class="nm">CatBoost<small>Selected</small></div>'
+                        '<div class="sub">No balancing · utility 0.312</div></div></div></div>',
+                        unsafe_allow_html=True)
+            st.markdown("**How it won**")
+            st.markdown("1. Tune all 15 combinations on training folds.\n"
+                        "2. Score each using OOF utility.\n"
+                        "3. Select the highest score, then refit on the training set.")
             st.latex(r"U = 0.5\,F1_{macro} + 0.5\,F2_{Fatal}")
-            st.markdown("Macro F1 treats all three classes equally. Fatal F2 gives greater emphasis to finding Fatal collisions while also penalising false alerts.")
-            st.metric("Selected CatBoost utility","0.312")
-            st.metric("Selected CatBoost OOF macro F1","0.432")
-        key_point("<b>CatBoost with no balancing won on training data.</b> It also achieved the highest OOF macro F1. The test data did not determine the winner.")
-        section("What made the chosen model different", None, n="3")
-        st.markdown("**Tuned decision rule — no resampling required**")
-        a,b,c=st.columns(3)
-        a.metric("Fatal score weight","20.38×")
-        b.metric("Serious score weight","3.25×")
-        c.metric("Slight score weight","1.00×")
-        st.caption("Multiply the model's class scores by these weights and select the highest weighted score (Chapter 3.7.4). Weights were tuned using training OOF predictions only.")
-        tuned=pd.DataFrame({"Default rule":[.345,.017,.056],"Tuned rule":[.432,.304,.363]},
-                           index=["Macro F1","Fatal recall","Serious recall"])
-        tuned.index.name="Training OOF metric"
-        html_table(tuned,{"*":"{:.3f}"},highlight_max=True)
-        st.caption("Thesis Section 4.3.4. Tuning improved detection of minority classes without changing the training distribution.")
-        section("Final test results", "100,000 unseen collisions · RO2 and RO3", n="4")
-        a,b,c,d=st.columns(4)
-        a.metric("Macro F1","0.440","+0.139 vs 0.301 baseline",delta_color="off")
-        b.metric("Fatal recall","33.0%","+33.0 pts vs baseline",delta_color="off")
-        c.metric("Serious recall","37.2%","+37.2 pts vs baseline",delta_color="off")
-        d.metric("Accuracy","73.1%","−9.2 pts vs baseline",delta_color="off")
-        key_point("An always-Slight baseline achieves 82.3% accuracy but finds 0% of Fatal and Serious collisions. CatBoost improves macro F1 and detects the rare classes; lower accuracy is the trade-off.")
+            st.caption("Macro F1 balances performance across classes; Fatal F2 emphasizes fatal-collision detection. The test set was not used for selection.")
+        # A compact explanation of the tuned rule, not another row of large cards.
+        st.markdown("**Tuned decision rule**")
+        st.markdown('<div class="ai-rule-strip"><span>Fatal <b>20.38×</b></span><span>Serious <b>3.25×</b></span>'
+                    '<span>Slight <b>1.00×</b></span></div>',unsafe_allow_html=True)
+        st.caption("Multiply class scores by these weights and select the highest weighted score. Tuned on training OOF predictions only.")
+        with st.expander("Decision rule: before vs after tuning",expanded=False):
+            # Use specific green delta badges in the table rather than four more metric boxes.
+            rows=[("Macro F1",.345,.432),("Fatal recall",.017,.304),("Serious recall",.056,.363)]
+            body=[]
+            for label,before,after in rows:
+                body.append(f'<tr><th scope="row">{label}</th><td>{before:.3f}</td><td>{after:.3f}</td>'
+                            f'<td>{delta_badge(f"+{after-before:.3f}","up")}</td></tr>')
+            st.markdown('<div class="tbl-wrap"><table class="tbl"><thead><tr><th>OOF metric</th>'
+                        '<th>Default</th><th>Tuned</th><th>Increase</th></tr></thead><tbody>'
+                        +''.join(body)+'</tbody></table></div>',unsafe_allow_html=True)
+        section("Final model evaluation", "100,000 unseen test collisions", n="2")
+        metric_cards([
+            ("Macro F1","0.440","+0.139","up","Baseline 0.301",ACCENT),
+            ("Fatal recall","33.0%","+33.0 pp","up","Baseline 0.0%",ACCENT),
+            ("Serious recall","37.2%","+37.2 pp","up","Baseline 0.0%",ACCENT),
+            ("Accuracy","73.1%","−9.2 pp","down","Baseline 82.3%",ACCENT),
+        ])
+        key_point("CatBoost improves macro F1 and detects more Fatal and Serious collisions. Accuracy decreases because the model no longer predicts only the majority class. <b>pp</b> = percentage points.")
         left,right=panel_pair([1,1])
         with left:
             st.markdown("**Best test macro F1 by algorithm**")
             rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
-            bests=rows.loc[rows.groupby("Model")["Test macro F1"].idxmax()].set_index("Model").loc[MODEL_ORDER].reset_index()
-            fig=go.Figure(go.Bar(x=bests["Test macro F1"],y=bests["Model"],orientation="h",
-                               marker_color=[CYAN,CYAN,ACCENT],text=[f"{x:.3f}" for x in bests["Test macro F1"]],
-                               textposition="outside",customdata=bests[["Imbalance option"]],
-                               hovertemplate="%{y}<br>%{customdata[0]}<br>Test macro F1: %{x:.3f}<extra></extra>"))
-            fig.update_yaxes(autorange="reversed",title=None,automargin=True)
-            fig.update_xaxes(title="Test macro F1",range=[0,.52],tickformat=".3f")
-            show(style(fig,300))
-            html_table(bests.set_index("Model")[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
-            st.caption("Test comparison only; each row is the best test result for that algorithm, not the selection criterion.")
+            bests=rows.loc[rows.groupby("Model")["Test macro F1"].idxmax()].set_index("Model").loc[MODEL_ORDER]
+            html_table(bests[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
+            st.caption("Each model's best test result. This is evaluation, not the training-based selection criterion.")
+            st.markdown("**What to remember**")
+            st.markdown("Always Slight misses the rare classes. The selected CatBoost gives a more balanced result, even with lower accuracy.")
         with right:
-            st.markdown("**Confusion matrix · selected CatBoost**")
+            st.markdown("**Confusion matrix · CatBoost**")
             cm=pd.DataFrame(REPORT_CONFUSION,index=SEV_ORDER,columns=SEV_ORDER)
-            cm.index.name="Actual / predicted"
             fig=go.Figure(go.Heatmap(z=cm.values,x=SEV_ORDER,y=SEV_ORDER,
                                      colorscale=[[0,"#E6E9EE"],[1,ACCENT]],zmin=0,zmax=100,
                                      text=[[f"{v}%" for v in row] for row in REPORT_CONFUSION],
                                      texttemplate="%{text}",textfont=dict(color="#172033",size=16),showscale=False,
                                      hovertemplate="Actual %{y}<br>Predicted %{x}: %{z}%<extra></extra>"))
-            fig.update_yaxes(title="Actual",autorange="reversed")
-            fig.update_xaxes(title="Predicted")
-            show(style(fig,300))
-            st.caption("Rounded percentages within actual severity, from the poster/thesis. Rounding may cause rows to total 99%.")
+            fig.update_yaxes(title="Actual severity",autorange="reversed")
+            fig.update_xaxes(title="Predicted severity")
+            style(fig,300)
+            fig.update_layout(margin=dict(l=15,r=15,t=8,b=38))
+            show(fig)
+            st.caption("The diagonal shows correct predictions within each actual severity class. Rounded percentages may sum to 99%.")
         if st.checkbox("Show all 15 experiments",key="report_all_experiments"):
             rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
-            rows.index = np.arange(1,len(rows)+1)
-            rows.index.name = "Experiment"
+            rows.index=np.arange(1,len(rows)+1)
+            rows.index.name="Experiment"
             html_table(rows,{"OOF macro F1":"{:.3f}","Test macro F1":"{:.3f}"},highlight_max=True)
-            st.caption("Thesis Table 4.6. OOF macro F1 is distinct from OOF utility.")
-        if st.checkbox("Show more evidence from the live notebook exports",key="model_extra"):
-            if init_page("model"):
-                if best_model.strip().casefold()!="catboost" or best_method.strip().casefold()!="no balancing":
-                    st.warning("Live exports do not match the reported final CatBoost. The reported results above are kept separate.")
-                else:
-                    experiment_grid()
-                    errors_row()
-                    evidence_expanders()
+            st.caption("Thesis Table 4.6. OOF macro F1 differs from OOF utility.")
+        st.caption("Reported FYP results · thesis Sections 3.7.4, 3.8.5, 4.3.4 and 4.4; Tables 4.5–4.8.")
 
 
 # ================================================================= navigation (3 pages)
