@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.8 (exact poster table colours).
+AccidentIQ — FYP presentation edition v8.9 (continuous poster-colour heatmap).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -813,6 +813,9 @@ __ANIM__
 .ai-heat-legend{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;font-size:.85rem;margin:10px 0;}
 .ai-heat-legend span{display:inline-flex;align-items:center;gap:5px;}
 .ai-heat-legend i{display:inline-block;width:22px;height:16px;border-radius:2px;border:1px solid var(--line);}
+.ai-heat-legend .ai-heat-scale{display:inline-block;width:clamp(110px,20vw,260px);height:15px;border-radius:3px;
+    background:linear-gradient(90deg,#1D211F 0%,#9A9F79 50%,#F3B918 100%);border:1px solid var(--line);}
+
 .ai-method-note{padding:9px 12px;border-left:3px solid var(--accent);background:var(--card);font-size:.9rem;margin:8px 0;line-height:1.6;}
 @media(max-width:650px){.ai-exp-table th,.ai-exp-table td{padding:8px 10px;}
 .ai-selection-score{text-align:left;}.ai-selection{padding:12px;}.ai-utility-top{gap:7px 18px;}}
@@ -2975,8 +2978,30 @@ def experiment_heatmap(utility):
     ]
     # Scores have different distributions: colour expresses observed range within each
     # metric, not differences across metrics. Keep real numerical values in every cell.
-    # Three visually distinct brand colours, with contrasting numerical text.
-    palette=[("#1D211F","#FFFDF6","Lower"),("#E9E0C9","#242824","Middle"),("#F3B918","#242824","Higher")]
+    # Continuous, monotonic-lightness palette sampled from the actual A2 poster:
+    # charcoal header, muted olive feature bar, gold highlighted model row.
+    stops=((29,33,31),(154,159,121),(243,185,24))
+    def luminance(rgb):
+        values=[v/255 for v in rgb]
+        lin=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in values]
+        return .2126*lin[0]+.7152*lin[1]+.0722*lin[2]
+    def heat_color(t):
+        t=min(1.,max(0.,float(t)))
+        segment=min(1,int(t*2))
+        frac=t*2-segment
+        rgb=tuple(round(a+(b-a)*frac) for a,b in zip(stops[segment],stops[segment+1]))
+        bg="#%02X%02X%02X"%rgb
+        lum=luminance(rgb)
+        # Pick the more readable text colour for every interpolated cell.
+        cream=(255,253,246); ink=(29,33,31)
+        cream_l,ink_l=luminance(cream),luminance(ink)
+        c_white=(cream_l+.05)/(lum+.05)
+        c_dark=(lum+.05)/(ink_l+.05)
+        if max(c_white,c_dark)>=4.5:
+            fg="#FFFDF6" if c_white>=c_dark else "#1D211F"
+        else:
+            fg="#FFFFFF" if 1.05/(lum+.05)>=(lum+.05)/.05 else "#000000"
+        return bg,fg
     bounds=[]
     for _,scores,_ in metrics:
         valid=[float(scores[k]) for k in keys if k in scores]
@@ -2999,14 +3024,13 @@ def experiment_heatmap(utility):
             value=float(scores[key])
             lo,hi=bounds[j]
             t=(value-lo)/(hi-lo) if hi>lo else .5
-            idx=max(0,min(len(palette)-1,int(t*len(palette))))
-            bg,fg,band=palette[idx]
+            bg,fg=heat_color(t)
             display=f"{value:.1%}" if percent else f"{value:.3f}"
-            tip=html.escape(f"{model} · {method} · {label}: {display} ({band} band within this metric)",quote=True)
+            tip=html.escape(f"{model} · {method} · {label}: {display} (relative position within metric range: {t:.0%})",quote=True)
             row.append(f'<td style="background:{bg};color:{fg}" title="{tip}">{display}</td>')
         rows.append(f'<tr class="{row_cls}">'+''.join(row)+'</tr>')
-    legend=('<div class="ai-heat-legend">'+
-            ''.join(f'<span><i style="background:{bg}" aria-hidden="true"></i><b>{band}</b></span>' for bg,_,band in palette)+
+    legend=('<div class="ai-heat-legend">'
+            '<span><b>Lower</b><i class="ai-heat-scale" aria-hidden="true"></i><b>Higher</b></span>'
             '<span><i style="border:2px solid #F3B918"></i>Selected model</span>'
             '<span>— Not available</span></div>')
     return legend+'<div class="ai-heat-wrap"><table class="ai-heat-table" aria-label="Heatmap of 15 experiments across six metrics"><thead>'+head+'</thead><tbody>'+''.join(rows)+'</tbody></table></div>'
@@ -3038,7 +3062,7 @@ def render_model_selection():
     if st.checkbox("Show full experiment heatmap (15 experiments × 6 metrics)", value=False, key="model_show_heatmap"):
         st.markdown("**All experiments · six-metric heatmap**")
         st.markdown(experiment_heatmap(utility),unsafe_allow_html=True)
-        st.caption("Poster charcoal = lower, warm beige = middle, poster gold = higher (three equal bands across the observed range within each metric). Exact scores remain visible. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
+        st.caption("The continuous colour scale runs from charcoal (lower) through muted olive to gold (higher), using the observed score range within each column. Compare colours within the same metric; exact scores are displayed. The gold outline marks the training-selected CatBoost.")
     if measure in ("Test Fatal recall","Test Serious recall"):
         severity="Fatal" if measure=="Test Fatal recall" else "Serious"
         st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
