@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.10 (full navbar wordmark).
+AccidentIQ — FYP presentation edition v8.11 (compact full navbar wordmark).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -396,8 +396,8 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 /* Keep the full poster wordmark visible even in Streamlit's compact header slot. */
 [data-testid="stHeaderLogo"],
 [data-testid="stHeaderLogo"] img{
-  width:clamp(112px,17vw,200px) !important;height:auto !important;
-  max-width:none !important;max-height:2.75rem !important;
+  width:clamp(100px,12vw,140px) !important;height:auto !important;
+  max-width:none !important;max-height:1.92rem !important;
   aspect-ratio:374 / 82;object-fit:contain !important;flex-shrink:0 !important;
   display:block;}
 [data-testid="stHeaderLogoLink"],
@@ -412,7 +412,7 @@ a:has(> [data-testid="stHeaderLogo"]){flex-shrink:0 !important;width:auto !impor
   box-shadow:inset 0 -3px 0 var(--accent) !important;}
 [data-testid="stSidebarNavLink"][aria-current="page"]{background:var(--tint) !important;}
 @media(max-width:600px){
-  [data-testid="stHeaderLogo"],[data-testid="stHeaderLogo"] img{width:112px !important;max-height:2rem !important;}
+  [data-testid="stHeaderLogo"],[data-testid="stHeaderLogo"] img{width:100px !important;max-height:1.5rem !important;}
   [data-testid="stTopNavLink"]{padding:.5rem .4rem !important;letter-spacing:0 !important;}
 }
 
@@ -1086,7 +1086,7 @@ def brand_bar():
     # Streamlit displays icon_image in the compact header / collapsed-sidebar
     # state. Reuse the full wordmark here, rather than replacing it with IQ.
     try:
-        st.logo(uri, icon_image=uri, size="large", link=None)
+        st.logo(uri, icon_image=uri, size="medium", link=None)
     except TypeError:  # older Streamlit releases without the size parameter
         st.logo(uri, icon_image=uri, link=None)
     except AttributeError:  # very old Streamlit without st.logo
