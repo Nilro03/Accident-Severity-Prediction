@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.2 (professional, presentation-ready typography).
+AccidentIQ — FYP presentation edition v8.3 (app-wide light/dark switch and severity-coloured badges).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -760,6 +760,9 @@ __ANIM__
 .ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
 .ai-delta.down{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;}
 .ai-delta.neutral{background:var(--card);color:inherit;border:1px solid var(--line);}
+.ai-delta.fatal{background:#EF4444;color:#151515;border:1px solid #EF4444;}
+.ai-delta.serious{background:#F59E0B;color:#151515;border:1px solid #F59E0B;}
+.ai-delta.slight{background:#22B07D;color:#151515;border:1px solid #22B07D;}
 /* Compact dashboard score strip, separate from filter-dependent collision KPIs. */
 .ai-dash-model{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:center;gap:16px;
   border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;
@@ -873,8 +876,7 @@ def pct(x):
 
 
 def style(fig, height=380):
-    """Transparent background + sizes only. Text / grid colours come from Streamlit's Plotly theme,
-    so the charts switch between light and dark together with the rest of the app."""
+    """Transparent chart backgrounds and sizing; show() applies the selected app theme."""
     fig.update_layout(
         height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Inter, Segoe UI, Arial, sans-serif", size=13),
@@ -891,11 +893,16 @@ _NEW_PLOTLY_API = "width" in inspect.signature(st.plotly_chart).parameters
 
 
 def show(fig, box=st):
-    # theme="streamlit" (explicit) = charts follow the app theme automatically
+    # Explicit chart template follows the app switch, independent of the deployment's native theme.
+    light=theme_is_light()
+    fg="#18202C" if light else "#F1F5F9"
+    fig.update_layout(template="plotly_white" if light else "plotly_dark",
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(color=fg), hoverlabel=dict(bgcolor="#FFFFFF" if light else "#20242B",font=dict(color=fg)))
     if _NEW_PLOTLY_API:
-        box.plotly_chart(fig, width="stretch", theme="streamlit")
+        box.plotly_chart(fig, width="stretch", theme=None)
     else:  # older Streamlit
-        box.plotly_chart(fig, use_container_width=True, theme="streamlit")
+        box.plotly_chart(fig, use_container_width=True, theme=None)
 
 
 def html_table(df, fmt=None, highlight_max=False):
@@ -1080,10 +1087,90 @@ def logo_icon_svg():
 
 
 def theme_is_light():
-    try:                                     # Streamlit >= 1.46; reruns when the user switches theme
+    """Custom appearance choice takes priority over the Streamlit/browser default."""
+    mode=st.session_state.get("accidentiq_appearance")
+    if mode in ("Light","Dark"):
+        return mode=="Light"
+    try:
         return st.context.theme.type == "light"
     except Exception:
         return False
+
+
+def appearance_switch():
+    """Page-independent switch; no changes to the server's global theme configuration."""
+    st.session_state.setdefault("accidentiq_appearance","Light" if theme_is_light() else "Dark")
+    left,right=st.columns([3,2],gap="small")
+    with right:
+        mode=st.radio("Appearance",["Light","Dark"],index=None,horizontal=True,
+                      key="accidentiq_appearance")
+    light=mode=="Light"
+    # Explicit palettes ensure the app still switches when a deployment has a fixed native theme.
+    bg,fg,surface,muted,line,amber=(
+        ("#F8FAFC","#18202C","#FFFFFF","#EEF1F5","#CFD6DF","#8C5F00") if light else
+        ("#141414","#F1F5F9","#20242B","#292E36","#424852","#FFD43B"))
+    card="rgba(255,255,255,.80)" if light else "rgba(32,36,43,.76)"
+    road="rgba(24,32,44,.20)" if light else "rgba(241,245,249,.17)"
+    css=("""
+    <style>
+    :root{
+      --ai-bg:BG;--ai-fg:FG;--ai-surface:SURFACE;--ai-muted:MUTED;--ai-line:LINE;
+      --card:CARD;--line:LINE;--road:ROAD;--amber-ink:AMBER;
+      --tint:rgba(242,169,0,.14);color-scheme:SCHEME;
+    }
+    .stApp{background-color:var(--ai-bg)!important;color:var(--ai-fg)!important;}
+    [data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stMainBlockContainer"]{
+      background-color:transparent!important;color:var(--ai-fg)!important;
+    }
+    [data-testid="stHeader"],[data-testid="stSidebar"],[data-testid="stBottom"]{
+      background-color:var(--ai-bg)!important;color:var(--ai-fg)!important;
+    }
+    [data-testid="stMarkdownContainer"],[data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,[data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p,[data-testid="stHeading"],
+    [data-testid="stWidgetLabel"],[data-testid="stWidgetLabel"] p,
+    [data-testid="stRadio"] label,[data-testid="stCheckbox"] label,
+    [data-testid="stMetricLabel"],[data-testid="stMetricValue"],
+    [data-testid="stExpander"] summary,[data-testid="stExpander"] summary p,
+    [data-testid="stTopNavLink"],[data-testid="stSidebarNavLink"],
+    [data-testid="stToolbar"] button,[data-testid="stHeader"] button{
+      color:var(--ai-fg)!important;
+    }
+    [data-baseweb="select"] > div,[data-baseweb="input"] > div,
+    [data-baseweb="textarea"],[data-baseweb="base-input"],[data-baseweb="input"] input,
+    [data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,
+    [data-testid="stDateInput"] input,[data-testid="stTimeInput"] input,
+    [data-testid="stTextArea"] textarea{
+      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;
+      border-color:var(--ai-line)!important;
+    }
+    [data-baseweb="select"] [data-testid="stMarkdownContainer"],
+    [data-baseweb="select"] span,[data-baseweb="select"] svg,
+    [data-baseweb="popover"] [role="option"]{
+      color:var(--ai-fg)!important;
+    }
+    [data-baseweb="popover"] [role="listbox"],[data-baseweb="menu"],
+    [data-baseweb="popover"] [role="dialog"]{
+      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;
+    }
+    [data-baseweb="popover"] [role="option"]:hover{background-color:var(--ai-muted)!important;}
+    [data-testid="stButton"] button:not([kind="primary"]),
+    [data-testid="stFormSubmitButton"] button:not([kind="primary"]),
+    [data-testid="stDownloadButton"] button{
+      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;border-color:var(--ai-line)!important;
+    }
+    [data-testid="stButton"] button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"]{
+      background-color:#F2A900!important;color:#151515!important;border-color:#F2A900!important;
+    }
+    [data-testid="stButton"] button p,[data-testid="stFormSubmitButton"] button p{color:inherit!important;}
+    [data-testid="stExpander"],[data-testid="stVerticalBlockBorderWrapper"] > div{
+      border-color:var(--ai-line)!important;
+    }
+    </style>
+    """.replace("BG",bg).replace("FG",fg).replace("SURFACE",surface).replace("MUTED",muted)
+       .replace("LINE",line).replace("CARD",card).replace("ROAD",road).replace("AMBER",amber)
+       .replace("SCHEME","light" if light else "dark"))
+    st.markdown(css,unsafe_allow_html=True)
 
 
 def brand_bar():
@@ -2066,9 +2153,9 @@ def dashboard_source():
 
 
 def delta_badge(text, direction="neutral"):
-    """Positive metric change = green, negative = red; proportions use neutral styling."""
-    direction = direction if direction in ("up", "down", "neutral") else "neutral"
-    arrow = {"up":"↑ ", "down":"↓ ", "neutral":""}[direction]
+    """Deltas use arrows; severity shares use their colour without an arrow."""
+    direction = direction if direction in ("up", "down", "neutral","fatal","serious","slight") else "neutral"
+    arrow = {"up":"↑ ", "down":"↓ "}.get(direction,"")
     return f'<span class="ai-delta {direction}">{html.escape(arrow+str(text))}</span>' if text else ""
 
 
@@ -2092,7 +2179,7 @@ def severity_kpis(counts, total, report=False):
             "Reported study total" if report else "Current filter selection",ACCENT)]
     for label in ("Fatal","Serious","Slight"):
         count=int(counts.get(label,0))
-        cards.append((label,f"{count:,}",f"{count/max(total,1):.2%}","neutral","Share of collisions",SEV_COLOR[label]))
+        cards.append((label,f"{count:,}",f"{count/max(total,1):.2%}",label.lower(),"Share of collisions",SEV_COLOR[label]))
     metric_cards(cards)
 
 
@@ -3149,6 +3236,7 @@ try:
     nav = st.navigation(PAGES, position="top")
 except TypeError:  # Streamlit 1.36 - 1.45: menu goes to the sidebar (hamburger button on phones)
     nav = st.navigation(PAGES)
+appearance_switch()
 nav.run()
 
 st.caption("AccidentIQ · UK DfT STATS19, Great Britain, 2006–2025 · FYP research presentation. Live functions require matching original exports.")
