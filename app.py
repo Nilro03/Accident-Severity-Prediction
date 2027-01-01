@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.5 (original proposal dashboard typography).
+AccidentIQ — FYP presentation edition v8.8 (exact poster table colours).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -804,15 +804,15 @@ __ANIM__
 .ai-heat-table .ai-heat-label{width:28%;text-align:left;padding-left:14px;}
 .ai-heat-table tbody th{background:var(--card);font-size:.87rem;font-weight:600;white-space:nowrap;border-bottom:1px solid var(--line);}
 .ai-heat-table tbody th small{display:block;font-size:.71rem;font-weight:500;opacity:.78;margin-top:3px;}
-.ai-heat-table tbody td{font-family:inherit;font-size:.93rem;font-weight:700;border:1px solid rgba(255,255,255,.12);}
+.ai-heat-table tbody td{font-family:inherit;font-size:.93rem;font-weight:700;border:1px solid rgba(20,20,20,.22);}
 .ai-heat-table .ai-heat-missing{background:var(--card);color:inherit;}
 .ai-heat-table .ai-heat-start>*{border-top:3px solid var(--card);}
-.ai-heat-table .ai-heat-selected>*{border-top:2px solid var(--accent)!important;border-bottom:2px solid var(--accent)!important;}
-.ai-heat-table .ai-heat-selected th{background:var(--tint);border-left:3px solid var(--accent);color:var(--amber-ink);}
-.ai-heat-table .ai-heat-selected td:last-child{border-right:3px solid var(--accent);}
-.ai-heat-legend{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:.78rem;margin:8px 0;}
+.ai-heat-table .ai-heat-selected>*{border-top:2px solid #F3B918!important;border-bottom:2px solid #F3B918!important;}
+.ai-heat-table .ai-heat-selected th{background:var(--tint);border-left:3px solid #F3B918;color:var(--amber-ink);}
+.ai-heat-table .ai-heat-selected td:last-child{border-right:3px solid #F3B918;}
+.ai-heat-legend{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;font-size:.85rem;margin:10px 0;}
 .ai-heat-legend span{display:inline-flex;align-items:center;gap:5px;}
-.ai-heat-legend i{display:inline-block;width:16px;height:13px;border-radius:2px;border:1px solid var(--line);}
+.ai-heat-legend i{display:inline-block;width:22px;height:16px;border-radius:2px;border:1px solid var(--line);}
 .ai-method-note{padding:9px 12px;border-left:3px solid var(--accent);background:var(--card);font-size:.9rem;margin:8px 0;line-height:1.6;}
 @media(max-width:650px){.ai-exp-table th,.ai-exp-table td{padding:8px 10px;}
 .ai-selection-score{text-align:left;}.ai-selection{padding:12px;}.ai-utility-top{gap:7px 18px;}}
@@ -2975,8 +2975,8 @@ def experiment_heatmap(utility):
     ]
     # Scores have different distributions: colour expresses observed range within each
     # metric, not differences across metrics. Keep real numerical values in every cell.
-    palette=[("#303741","#FFFFFF"),("#50504A","#FFFFFF"),("#78603E","#FFFFFF"),
-             ("#AD7A27","#161616"),("#D59A24","#161616"),(ACCENT,"#161616")]
+    # Three visually distinct brand colours, with contrasting numerical text.
+    palette=[("#1D211F","#FFFDF6","Lower"),("#E9E0C9","#242824","Middle"),("#F3B918","#242824","Higher")]
     bounds=[]
     for _,scores,_ in metrics:
         valid=[float(scores[k]) for k in keys if k in scores]
@@ -2999,16 +2999,15 @@ def experiment_heatmap(utility):
             value=float(scores[key])
             lo,hi=bounds[j]
             t=(value-lo)/(hi-lo) if hi>lo else .5
-            idx=max(0,min(len(palette)-1,int(t*(len(palette)-1)+.5)))
-            bg,fg=palette[idx]
+            idx=max(0,min(len(palette)-1,int(t*len(palette))))
+            bg,fg,band=palette[idx]
             display=f"{value:.1%}" if percent else f"{value:.3f}"
-            tip=html.escape(f"{model} · {method} · {label}: {display}",quote=True)
+            tip=html.escape(f"{model} · {method} · {label}: {display} ({band} band within this metric)",quote=True)
             row.append(f'<td style="background:{bg};color:{fg}" title="{tip}">{display}</td>')
         rows.append(f'<tr class="{row_cls}">'+''.join(row)+'</tr>')
-    legend=('<div class="ai-heat-legend"><span>Lower · charcoal</span>'+
-            ''.join(f'<i style="background:{bg}" aria-hidden="true"></i>' for bg,_ in palette)+
-            '<span>Higher · amber (within each metric)</span>'
-            '<span><i style="border:2px solid var(--accent)"></i>Selected model</span>'
+    legend=('<div class="ai-heat-legend">'+
+            ''.join(f'<span><i style="background:{bg}" aria-hidden="true"></i><b>{band}</b></span>' for bg,_,band in palette)+
+            '<span><i style="border:2px solid #F3B918"></i>Selected model</span>'
             '<span>— Not available</span></div>')
     return legend+'<div class="ai-heat-wrap"><table class="ai-heat-table" aria-label="Heatmap of 15 experiments across six metrics"><thead>'+head+'</thead><tbody>'+''.join(rows)+'</tbody></table></div>'
 
@@ -3039,7 +3038,7 @@ def render_model_selection():
     if st.checkbox("Show full experiment heatmap (15 experiments × 6 metrics)", value=False, key="model_show_heatmap"):
         st.markdown("**All experiments · six-metric heatmap**")
         st.markdown(experiment_heatmap(utility),unsafe_allow_html=True)
-        st.caption("Brighter amber means a higher score relative to the other available scores in the same column; charcoal indicates lower scores. Exact values are shown; colours cannot be compared across different metrics. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
+        st.caption("Poster charcoal = lower, warm beige = middle, poster gold = higher (three equal bands across the observed range within each metric). Exact scores remain visible. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
     if measure in ("Test Fatal recall","Test Serious recall"):
         severity="Fatal" if measure=="Test Fatal recall" else "Serious"
         st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
