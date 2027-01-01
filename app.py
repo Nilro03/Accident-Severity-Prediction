@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.2 (clean metric cards and focused model page).
+AccidentIQ — FYP presentation edition v7.3 (all 15 experiments and clean model selection).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -702,6 +702,35 @@ __ANIM__
 .ai-rule-strip b{font-variant-numeric:tabular-nums;}
 @media(max-width:800px){.ai-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.ai-kpi{min-height:132px;padding:12px;}}
 @media(max-width:360px){.ai-kpi-grid{grid-template-columns:1fr;}.ai-kpi-value{font-size:2rem;}}
+
+/* Model selection: one compact full-width score matrix, no nested chart cards. */
+.ai-selection{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 18px;
+              border:1px solid rgba(242,169,0,.55);border-left:5px solid var(--accent);border-radius:6px;background:var(--tint);margin:8px 0 12px;}
+.ai-selection-name{font:800 clamp(1.45rem,2.5vw,2rem) var(--disp);letter-spacing:.025em;line-height:1;}
+.ai-selection-sub{font-size:.88rem;opacity:.82;margin-top:6px;}
+.ai-selection-score{text-align:right;font:800 2rem var(--disp);color:var(--amber-ink);line-height:1;}
+.ai-selection-score small{display:block;font:600 .72rem var(--mono);letter-spacing:.02em;text-transform:uppercase;opacity:.8;margin-top:7px;}
+.ai-selected-label{background:var(--accent);color:#111;border-radius:3px;font:.7rem var(--mono);font-weight:700;letter-spacing:.07em;padding:4px 7px;vertical-align:middle;margin-left:10px;}
+.ai-utility-top{display:flex;flex-wrap:wrap;align-items:center;gap:18px 26px;padding:10px 0 12px;font-size:.9rem;}
+.ai-utility-top b{font-variant-numeric:tabular-nums;}
+.ai-utility-top .ai-muted{opacity:.7;}
+.ai-exp-wrap{width:100%;overflow-x:auto;margin:8px 0 10px;}
+.ai-exp-table{width:100%;min-width:600px;border:1px solid var(--line);border-spacing:0;border-radius:6px;overflow:hidden;table-layout:fixed;
+              font-variant-numeric:tabular-nums;}
+.ai-exp-table th{font-family:var(--mono);font-weight:600;text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.02em;
+                 padding:12px 14px;background:var(--card);line-height:1.3;}
+.ai-exp-table th:first-child{width:28%;}
+.ai-exp-table tbody th{font-family:inherit;font-weight:600;font-size:.88rem;text-transform:none;letter-spacing:0;}
+.ai-exp-table td{padding:9px 14px;border-top:1px solid var(--line);border-left:1px solid var(--line);vertical-align:middle;}
+.ai-exp-table tbody th{border-top:1px solid var(--line);}
+.ai-exp-table td.ai-winner{background:var(--tint);box-shadow:inset 0 0 0 2px var(--accent);}
+.ai-exp-value{font-weight:700;display:flex;align-items:center;justify-content:space-between;font-size:.93rem;line-height:1.25;}
+.ai-exp-star{color:var(--amber-ink);font-size:1.05rem;}
+.ai-exp-track{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:7px;}
+.ai-exp-fill{height:100%;border-radius:4px;background:var(--bar-color);}
+.ai-method-note{padding:9px 12px;border-left:3px solid var(--accent);background:var(--card);font-size:.9rem;margin:8px 0;line-height:1.6;}
+@media(max-width:650px){.ai-exp-table th,.ai-exp-table td{padding:8px 10px;}
+.ai-selection-score{text-align:left;}.ai-selection{padding:12px;}.ai-utility-top{gap:7px 18px;}}
 </style>
 """
 
@@ -751,7 +780,7 @@ def style(fig, height=380):
     so the charts switch between light and dark together with the rest of the app."""
     fig.update_layout(
         height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(size=13), title=dict(font=dict(size=16), x=0.02),
+        font=dict(size=13), title=dict(text=fig.layout.title.text or "", font=dict(size=16), x=0.02),
         margin=dict(l=14, r=14, t=56, b=14), legend=dict(orientation="h", y=-0.22, title=None),
     )
     fig.update_xaxes(gridcolor=NEUTRAL, zeroline=False)
@@ -2559,37 +2588,138 @@ def evidence_expanders():
             "- **Out-of-fold**: the model is checked on training data that was left out while it learned, so the choice is fair.")
 
 
+REPORT_METHODS = ["No balancing","Class weights","RUS + SMOTENC","SMOTE","Borderline-SMOTE"]
+
+
+def training_utility_matrix(results):
+    """Accept all 15 matching tuned OOF experiments, not stale or test-set values."""
+    required={"Set","Rule","Model","Method","Macro_F1"}
+    if not required.issubset(results.columns):
+        return None
+    d=results.loc[
+        results["Set"].astype(str).str.strip().eq(CVS)
+        & results["Rule"].astype(str).str.strip().str.casefold().eq("tuned")
+        & results["Model"].isin(MODEL_ORDER)
+    ].copy()
+    aliases={
+        "no balancing":"No balancing","class weights":"Class weights",
+        "rus + smotenc":"RUS + SMOTENC","rus + smotenc (hybrid)":"RUS + SMOTENC",
+        "hybrid rus + smotenc":"RUS + SMOTENC",
+        "smote":"SMOTE","smote (simple)":"SMOTE",
+        "borderline-smote":"Borderline-SMOTE","borderline smote":"Borderline-SMOTE",
+    }
+    d["Method"]=d["Method"].astype(str).str.strip().str.casefold().map(aliases)
+    d=d[d["Method"].notna()].copy()
+    expected={(m,b):oof for m,b,oof,_ in REPORT_TEST_ROWS}
+    keys=list(zip(d["Model"],d["Method"]))
+    if len(keys)!=15 or len(set(keys))!=15 or set(keys)!=set(expected):
+        return None
+    f1=pd.to_numeric(d["Macro_F1"],errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(f1).all() or any(abs(v-expected[k])>.001 for k,v in zip(keys,f1)):
+        return None
+    utility=(pd.to_numeric(d["Utility"],errors="coerce").to_numpy(dtype=float)
+             if "Utility" in d else np.full(len(d),np.nan))
+    if not np.isfinite(utility).all():
+        # Reconstruct utility ONLY from the actual OOF precision/recall and F1 supplied by the notebook.
+        if not {"Fatal_precision","Fatal_recall"}.issubset(d.columns):
+            return None
+        precision=pd.to_numeric(d["Fatal_precision"],errors="coerce").to_numpy(dtype=float)
+        recall=pd.to_numeric(d["Fatal_recall"],errors="coerce").to_numpy(dtype=float)
+        if not np.isfinite(precision).all() or not np.isfinite(recall).all() or np.any((precision<0)|(precision>1)|(recall<0)|(recall>1)):
+            return None
+        denom=4*precision+recall
+        f2=np.divide(5*precision*recall,denom,out=np.zeros_like(denom),where=denom>0)
+        utility=np.where(np.isfinite(utility),utility,.5*f1+.5*f2)
+    if not np.isfinite(utility).all() or np.any((utility<0)|(utility>1)):
+        return None
+    score=dict(zip(keys,utility))
+    ranked=sorted(score,key=lambda k:(score[k],expected[k]),reverse=True)
+    # Verify the exported values reproduce the thesis's winning combination and top three scores.
+    if ranked[0]!=("CatBoost","No balancing") or set(ranked[:3])!={(m,b) for m,b,_ in REPORT_TOP_UTILITY}:
+        return None
+    if any(abs(score[(m,b)]-u)>.001 for m,b,u in REPORT_TOP_UTILITY):
+        return None
+    return score
+
+
+def load_matching_utility():
+    """Only the small results table is needed for the matrix; no collision CSV/model read."""
+    for name in export_candidates(PRIMARY_RES,"STATS19_All_15_Experiments.csv"):
+        path=Path(folder)/name
+        if not path.is_file():
+            continue
+        try:
+            version=stamp(name)
+            issue=csv_export_issue(folder,name,version,("Set","Rule","Model","Method","Macro_F1"))
+            if issue:
+                continue
+            scores=training_utility_matrix(read(name,folder,version))
+            if scores is not None:
+                return scores,name
+        except (ExportReadError,OSError,ValueError,TypeError,KeyError):
+            continue
+    return None,None
+
+
+def experiment_score_matrix(scores, label):
+    """A full-width, five-row visual comparison of all 15 scores."""
+    head='<tr><th scope="col">Imbalance option</th>'+''.join(f'<th scope="col">{html.escape(m)}</th>' for m in MODEL_ORDER)+'</tr>'
+    lines=[]
+    ceiling=.35 if label=="OOF utility" else .50
+    ceiling=max(ceiling,max(scores.values()))
+    for method in REPORT_METHODS:
+        row=[f'<th scope="row">{html.escape(method)}</th>']
+        for model in MODEL_ORDER:
+            key=(model,method)
+            value=float(scores[key])
+            selected=key==("CatBoost","No balancing")
+            color=ACCENT if selected else CYAN
+            star='<span class="ai-exp-star" title="Selected by training OOF utility">★</span>' if selected else ""
+            row.append(f'<td class="{"ai-winner" if selected else ""}"><div class="ai-exp-value">{value:.3f}{star}</div>'
+                       f'<div class="ai-exp-track"><div class="ai-exp-fill" style="--bar-color:{color};width:{value/ceiling*100:.2f}%"></div></div></td>')
+        lines.append('<tr>'+''.join(row)+'</tr>')
+    st.markdown('<div class="ai-exp-wrap"><table class="ai-exp-table"><thead>'+head+'</thead><tbody>'+''.join(lines)
+                +'</tbody></table></div>',unsafe_allow_html=True)
+
+
+def render_model_selection():
+    """Keep the full selection comparison visible on one page, with clear metric provenance."""
+    st.markdown('<div class="ai-selection"><div><div class="ai-selection-name">CatBoost <span class="ai-selected-label">SELECTED</span></div>'
+                '<div class="ai-selection-sub">No balancing · tuned decision rule</div></div>'
+                '<div class="ai-selection-score">0.312<small>Winning OOF utility</small></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="ai-utility-top"><span><span class="ai-muted">2nd</span> CatBoost · SMOTE <b>0.306</b></span>'
+                '<span><span class="ai-muted">3rd</span> Random Forest · Class weights <b>0.301</b></span></div>',unsafe_allow_html=True)
+    utility,source=load_matching_utility()
+    options=(["OOF utility","OOF macro F1","Test macro F1"] if utility is not None else ["OOF macro F1","Test macro F1"])
+    measure=st.radio("Compare all 15 experiments by", options, horizontal=True, key="model_matrix_measure")
+    if measure=="OOF utility":
+        scores=utility
+    elif measure=="OOF macro F1":
+        scores={(m,b):oof for m,b,oof,_ in REPORT_TEST_ROWS}
+    else:
+        scores={(m,b):test for m,b,_,test in REPORT_TEST_ROWS}
+    experiment_score_matrix(scores,measure)
+    if measure=="Test macro F1":
+        st.caption("All test results are from the 100,000 unseen collisions. These results were not used to choose the model.")
+    elif measure=="OOF utility":
+        st.caption(f"All 15 training OOF utility values from the matching notebook export: {source}.")
+    else:
+        st.caption("All 15 training OOF macro F1 scores from thesis Table 4.6. OOF macro F1 is not the same as selection utility.")
+    if utility is None:
+        st.caption("The thesis reports OOF utility for the top 3 only (Table 4.5). Add the matching full experiment CSV to see all 15 utility scores; the matrix shows the available report metrics.")
+    st.markdown('<div class="ai-method-note"><b>How CatBoost was selected:</b> tune the 15 combinations using training folds, '
+                'calculate utility from OOF predictions, and choose the highest score before testing. '
+                '<b>Utility = 0.5 × Macro F1 + 0.5 × Fatal F2.</b> '
+                'The star marks the training-selected final model in every view.</div>',unsafe_allow_html=True)
+
+
 def model_page():
     with keyed("page_model"):
         hero("Model", "Why CatBoost was selected",
              "15 model and imbalance combinations were compared on training data. The winning model was evaluated on 100,000 unseen collisions.",
              chips=["3 algorithms × 5 options","CatBoost · No balancing · Tuned rule"])
         section("Model selection", None, n="1")
-        st.caption("Training-only out-of-fold (OOF) utility · higher is better · thesis Table 4.5.")
-        chart,explain=panel_pair([3,2])
-        with chart:
-            labels=[f"{m} · {b}" for m,b,_ in REPORT_TOP_UTILITY]
-            vals=[u for _,_,u in REPORT_TOP_UTILITY]
-            fig=go.Figure(go.Bar(x=vals,y=labels,orientation="h",
-                                text=[f"{u:.3f}" for u in vals],textposition="outside",
-                                marker_color=[ACCENT,CYAN,GREY],
-                                hovertemplate="%{y}<br>Training OOF utility: %{x:.3f}<extra></extra>"))
-            fig.update_yaxes(autorange="reversed",title=None,automargin=True)
-            fig.update_xaxes(range=[0,.36],tickformat=".3f",title="Training OOF utility")
-            style(fig,285)
-            fig.update_layout(margin=dict(l=10,r=25,t=12,b=42),showlegend=False)
-            show(fig)
-        with explain:
-            st.markdown('<div class="bestm"><div class="who"><span class="star">★</span><div>'
-                        '<div class="nm">CatBoost<small>Selected</small></div>'
-                        '<div class="sub">No balancing · utility 0.312</div></div></div></div>',
-                        unsafe_allow_html=True)
-            st.markdown("**How it won**")
-            st.markdown("1. Tune all 15 combinations on training folds.\n"
-                        "2. Score each using OOF utility.\n"
-                        "3. Select the highest score, then refit on the training set.")
-            st.latex(r"U = 0.5\,F1_{macro} + 0.5\,F2_{Fatal}")
-            st.caption("Macro F1 balances performance across classes; Fatal F2 emphasizes fatal-collision detection. The test set was not used for selection.")
+        render_model_selection()
         # A compact explanation of the tuned rule, not another row of large cards.
         st.markdown("**Tuned decision rule**")
         st.markdown('<div class="ai-rule-strip"><span>Fatal <b>20.38×</b></span><span>Serious <b>3.25×</b></span>'
@@ -2636,12 +2766,6 @@ def model_page():
             fig.update_layout(margin=dict(l=15,r=15,t=8,b=38))
             show(fig)
             st.caption("The diagonal shows correct predictions within each actual severity class. Rounded percentages may sum to 99%.")
-        if st.checkbox("Show all 15 experiments",key="report_all_experiments"):
-            rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
-            rows.index=np.arange(1,len(rows)+1)
-            rows.index.name="Experiment"
-            html_table(rows,{"OOF macro F1":"{:.3f}","Test macro F1":"{:.3f}"},highlight_max=True)
-            st.caption("Thesis Table 4.6. OOF macro F1 differs from OOF utility.")
         st.caption("Reported FYP results · thesis Sections 3.7.4, 3.8.5, 4.3.4 and 4.4; Tables 4.5–4.8.")
 
 
