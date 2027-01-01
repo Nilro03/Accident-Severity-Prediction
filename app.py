@@ -1,5 +1,5 @@
 """
-AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v6 Cloud Lite: memory-efficient deployment)
+AccidentIQ - Road Collision Severity Dashboard (Streamlit), STATS19 edition  (v6.1 Cloud Lite: memory-efficient deployment with original animations)
 3 pages: Dashboard, Predict, Model  (page order and names unchanged from v4)
 
 FYP: collision-severity classification (Slight / Serious / Fatal) on recorded STATS19 collisions, supporting SDG 3.6 / SDG 11.2.
@@ -37,6 +37,7 @@ import threading
 import inspect
 import json
 import math
+import random
 import os
 import sys
 import urllib.parse
@@ -215,14 +216,15 @@ CSS = """
 .stApp{background-image:
          radial-gradient(closest-side, rgba(242,169,0,.16), transparent),
          radial-gradient(closest-side, rgba(56,163,216,.13), transparent),
+         url("__NOISE__"),
          radial-gradient(rgba(128,128,128,.22) 1px, transparent 1.5px);
-       background-size:980px 560px, 820px 520px, 30px 30px;
-       background-repeat:no-repeat, no-repeat, repeat;
-       background-position:100% 0%, 0% 100%, 0 0;
-       background-attachment:scroll;
+       background-size:980px 560px, 820px 520px, 160px 160px, 30px 30px;
+       background-repeat:no-repeat, no-repeat, repeat, repeat;
+       background-position:100% 0%, 0% 100%, 0 0, 0 0;
+       background-attachment:fixed;
        animation:__BGANIM__;}
 @keyframes bgdrift{
-  0%  {background-position:100% 0%, 0% 100%, 0 0;}
+  0%  {background-position:100% 0%, 0% 100%, 0 0, 0 0;}
   50% {background-position:86% 14%, 12% 84%, 80px 80px, 15px 15px;}
   100%{background-position:100% 0%, 0% 100%, 160px 160px, 30px 30px;}}
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
@@ -344,6 +346,246 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
   box-shadow:inset 0 -3px 0 var(--accent) !important;}
 [data-testid="stSidebarNavLink"][aria-current="page"]{background:var(--tint) !important;}
 
+/* Overview: clickable collision scene. One 9 s loop = one collision; 27 s loop = Slight, Serious, Fatal. */
+@property --nw{syntax:'<integer>';initial-value:0;inherits:false;}
+@property --nt{syntax:'<integer>';initial-value:0;inherits:false;}
+.cnt{animation:countup 1.8s cubic-bezier(.2,.8,.2,1) .25s backwards;counter-reset:cw var(--nw) ct var(--nt);}
+.cnt::after{content:counter(cw);}
+.cnt.dec::after{content:counter(cw) "." counter(ct) "%";}
+.cnt{--nw:var(--tw,0);--nt:var(--tt,0);}
+@keyframes countup{from{--nw:0;--nt:0;}to{--nw:var(--tw,0);--nt:var(--tt,0);}}
+
+.scene{border-radius:6px;overflow:hidden;margin:6px 0 22px;border:1px solid rgba(242,169,0,.4);box-shadow:0 12px 34px var(--shadow);
+       background:var(--card);cursor:grab;
+       user-select:none;-webkit-user-select:none;}
+.scene:active{cursor:grabbing;}
+.scene:active *{animation-play-state:paused !important;}          /* hold the scene = freeze the frame */
+.scene-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:18px 24px 0;}
+.scene-head .big{font-family:var(--disp);font-size:2.4rem;font-weight:800;color:var(--amber-ink);line-height:1;}
+.scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
+.hero .scene{margin:22px 0 0;border:1px solid var(--line);box-shadow:none;border-radius:4px;background:rgba(128,128,128,.05);}
+.hero .scene-foot{padding:8px 12px;}
+.scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
+.stage{position:relative;height:236px;overflow:hidden;
+       background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
+.layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
+.road{position:absolute;left:0;right:0;bottom:0;height:44px;background:var(--road);border-top:2px solid rgba(128,128,128,.55);}
+.road::after{content:"";position:absolute;left:0;right:0;top:20px;height:3px;
+             background:repeating-linear-gradient(90deg,rgba(242,169,0,.7) 0 26px,transparent 26px 50px);}
+.veh{position:absolute;bottom:41px;left:50%;width:108px;height:46px;}
+.veh.a{margin-left:-108px;animation:carA 9s infinite;}
+.veh.b{margin-left:-4px;animation:carB 9s infinite;}
+.car{position:relative;width:100%;height:100%;}
+.car.flip{transform:scaleX(-1);}
+.car .body{position:absolute;left:0;right:0;bottom:8px;height:24px;border-radius:10px 12px 6px 6px;background:var(--c);}
+.car .body::after{content:"";position:absolute;right:2px;top:6px;width:7px;height:6px;border-radius:2px;background:#FDE68A;
+                  box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
+.car .body::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:6px;border-radius:2px;background:#EF4444;}
+.car .cab{position:absolute;left:24px;width:56px;bottom:30px;height:18px;border-radius:12px 14px 2px 2px;background:var(--c);
+          filter:brightness(.9);}
+.car .cab::after{content:"";position:absolute;inset:4px 6px 0 6px;border-radius:8px 10px 0 0;background:rgba(15,23,42,.6);}
+.car .wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;
+         border:4px solid #64748B;}
+.car .wh.w1{left:14px;}.car .wh.w2{right:14px;}
+@keyframes carA{
+  0%{transform:translateX(-60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
+  40%{transform:translateX(0) rotate(0);}
+  46%{transform:translateX(-16px) rotate(-5deg);}
+  86%{transform:translateX(-16px) rotate(-5deg);opacity:1;}
+  95%,100%{transform:translateX(-16px) rotate(-5deg);opacity:0;}}
+@keyframes carB{
+  0%{transform:translateX(60vw);opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.5);}
+  40%{transform:translateX(0) rotate(0);}
+  46%{transform:translateX(16px) rotate(5deg);}
+  86%{transform:translateX(16px) rotate(5deg);opacity:1;}
+  95%,100%{transform:translateX(16px) rotate(5deg);opacity:0;}}
+@keyframes shake{0%,40%,46%,100%{transform:none;}41%{transform:translate(-5px,2px);}42%{transform:translate(5px,-2px);}
+                 43%{transform:translate(-3px,1px);}44%{transform:translate(2px,0);}}
+.spark{position:absolute;left:50%;bottom:68px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#FDE68A;
+       opacity:0;animation:spark 9s ease-out infinite;}
+@keyframes spark{0%,39.5%{opacity:0;transform:translate(0,0);}40%{opacity:1;}
+                 55%{opacity:0;transform:translate(var(--dx),var(--dy));}100%{opacity:0;}}
+.burst{position:absolute;left:50%;bottom:48px;width:130px;height:130px;margin-left:-65px;border-radius:50%;opacity:0;
+       background:radial-gradient(circle,var(--bc) 0%,transparent 68%);animation:burst 27s ease-out infinite;
+       animation-delay:var(--dl);}
+@keyframes burst{0%,13.2%{opacity:0;transform:scale(.1);}13.6%{opacity:.95;transform:scale(.5);}
+                 18%{opacity:0;transform:scale(2.3);}100%{opacity:0;}}
+.badge{position:absolute;left:50%;bottom:134px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
+       padding:7px 14px;border-radius:3px;font-size:.88rem;font-weight:700;opacity:0;transform:translate(-50%,10px);
+       background:rgba(15,23,42,.93);color:#F8FAFC;
+       border:1px solid var(--bc);box-shadow:0 0 22px -4px var(--bc);
+       animation:badge 27s infinite;animation-delay:var(--dl);}
+.badge i{width:9px;height:9px;border-radius:50%;background:var(--bc);}
+.badge span{font-weight:500;opacity:.75;}
+@keyframes badge{0%,14%{opacity:0;transform:translate(-50%,10px) scale(.85);}16%{opacity:1;transform:translate(-50%,0) scale(1.06);}
+                 17.5%{transform:translate(-50%,0) scale(1);}29%{opacity:1;transform:translate(-50%,0);}
+                 31%,100%{opacity:0;transform:translate(-50%,-8px);}}
+.sev-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px 12px;}
+.sev{padding:12px 14px;border-radius:4px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.06);
+     animation:sevon 27s infinite;animation-delay:var(--dl);}
+.sev.off{animation:none !important;}
+.sev .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+.sev .nm{display:flex;align-items:center;gap:8px;font-family:var(--disp);font-weight:700;font-size:1.1rem;text-transform:uppercase;letter-spacing:.03em;}
+.sev .nm i{width:10px;height:10px;border-radius:50%;background:var(--bc);}
+.sev .pc{font-family:var(--disp);font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums;}
+.sev .ds{font-size:.8rem;opacity:.65;margin-top:2px;}
+.sev .track{height:8px;background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.25);margin-top:10px;}
+@keyframes sevon{0%,13%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}
+                 15%,29%{border-color:var(--bc);background:rgba(148,163,184,.14);}
+                 31%,100%{border-color:rgba(148,163,184,.25);background:rgba(148,163,184,.06);}}
+/* Single replay (clicked severity): everything plays once and stays out of the way afterwards */
+.scene.once .veh,.scene.once .spark,.scene.once .burst,.scene.once .badge,.scene.once .sev,.scene.once .lamp,
+.scene.once .layer,.scene.once .mc,.scene.once .amb{animation-iteration-count:1 !important;animation-fill-mode:forwards !important;}
+.scene.once .layer{animation-fill-mode:none !important;}
+
+/* Scene extras: trees, traffic light, motorcycle */
+.scenery{position:absolute;inset:0;}
+.tree{position:absolute;bottom:44px;width:64px;height:100px;transform-origin:50% 100%;animation:sway 5.5s ease-in-out infinite;}
+.tree.big{left:8%;}
+.tree.sm{left:23%;scale:.62;animation-delay:-2.2s;}
+.tree .trunk{position:absolute;left:50%;bottom:0;width:10px;height:50px;margin-left:-5px;border-radius:3px;
+             background:linear-gradient(90deg,#6B4A2E,#8A6140);}
+.tree .crown{position:absolute;left:50%;bottom:30px;width:48px;height:48px;margin-left:-24px;border-radius:50%;background:#2F9E6B;
+             box-shadow:-15px 12px 0 -3px #278A5C,15px 10px 0 -3px #3AB67C;}
+.tree .crown::after{content:"";position:absolute;left:9px;top:-16px;width:30px;height:30px;border-radius:50%;background:#3AB67C;}
+@keyframes sway{0%,100%{transform:rotate(-1.4deg);}50%{transform:rotate(1.4deg);}}
+.tlight{position:absolute;bottom:44px;left:70%;width:20px;height:100px;}
+.tlight .pole{position:absolute;left:50%;bottom:0;width:4px;height:70px;margin-left:-2px;background:#64748B;}
+.tlight .box{position:absolute;left:0;bottom:58px;width:20px;height:40px;box-sizing:border-box;border-radius:5px;background:#0B1220;
+             border:1px solid #475569;display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;}
+.lamp{display:block;width:9px;height:9px;border-radius:50%;opacity:.2;}
+.lamp.r{background:#EF4444;animation:lampR 9s infinite;}
+.lamp.y{background:#F59E0B;animation:lampY 9s infinite;}
+.lamp.g{background:#22B07D;animation:lampG 9s infinite;}
+@keyframes lampR{0%,38.9%{opacity:.2;box-shadow:none;}39%,91%{opacity:1;box-shadow:0 0 10px 3px rgba(239,68,68,.75);}92%,100%{opacity:.2;box-shadow:none;}}
+@keyframes lampY{0%,32%{opacity:.2;box-shadow:none;}33%,38.9%{opacity:1;box-shadow:0 0 10px 3px rgba(245,158,11,.75);}39%,100%{opacity:.2;box-shadow:none;}}
+@keyframes lampG{0%,32%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}33%,91%{opacity:.2;box-shadow:none;}
+                 92%,100%{opacity:1;box-shadow:0 0 10px 3px rgba(34,176,125,.7);}}
+.mc{position:absolute;bottom:2px;left:0;width:80px;height:52px;scale:.7;transform-origin:0 100%;animation:moto 9s linear infinite;}
+.mc .w{position:absolute;bottom:0;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:4px solid currentColor;background:#0F172A;}
+.mc .w1{left:0;}.mc .w2{right:0;}
+.mc .eng{position:absolute;left:24px;bottom:9px;width:26px;height:11px;border-radius:3px;background:#475569;}
+.mc .tank{position:absolute;left:24px;bottom:20px;width:28px;height:13px;border-radius:9px 11px 3px 3px;background:#F59E0B;}
+.mc .seat{position:absolute;left:8px;bottom:22px;width:22px;height:5px;border-radius:3px;background:#475569;}
+.mc .fork{position:absolute;right:11px;bottom:11px;width:4px;height:28px;border-radius:2px;background:currentColor;
+          transform:rotate(-22deg);transform-origin:50% 100%;}
+.mc .rider{position:absolute;left:16px;bottom:27px;width:16px;height:21px;border-radius:7px;background:currentColor;
+           transform:rotate(18deg);transform-origin:50% 100%;}
+.mc .rider::before{content:"";position:absolute;left:4px;top:-12px;width:13px;height:13px;border-radius:50%;background:#EF4444;}
+.mc .rider::after{content:"";position:absolute;left:11px;top:6px;width:22px;height:5px;border-radius:3px;background:currentColor;
+                  transform:rotate(24deg);transform-origin:0 50%;}
+.mc::after{content:"";position:absolute;right:3px;bottom:36px;width:6px;height:6px;border-radius:50%;background:#FDE68A;
+           box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
+@keyframes moto{0%{translate:-120px 0;}100%{translate:100vw 0;}}
+/* Ambulance: arrives after the collision, parks behind the wrecks with its siren flashing, then clears with the scene */
+.veh.amb{width:124px;height:50px;margin-left:-262px;opacity:0;animation:ambA 9s infinite;filter:drop-shadow(0 1px 2px rgba(0,0,0,.28));}
+.amb-box{position:absolute;left:0;bottom:8px;width:84px;height:34px;box-sizing:border-box;border-radius:5px 2px 2px 5px;
+         background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
+.amb-box::before{content:"";position:absolute;left:0;right:0;bottom:5px;height:4px;background:#DC2626;}
+.amb-cab{position:absolute;right:0;bottom:8px;width:40px;height:26px;box-sizing:border-box;border-radius:2px 14px 4px 2px;
+         background:#F1F5F9;border:1px solid rgba(100,116,139,.55);}
+.amb-cab::after{content:"";position:absolute;right:5px;top:4px;width:18px;height:9px;border-radius:2px 8px 0 0;background:rgba(15,23,42,.65);}
+.amb-cab::before{content:"";position:absolute;right:1px;bottom:7px;width:6px;height:6px;border-radius:2px;background:#FDE68A;
+                 box-shadow:0 0 10px 2px rgba(253,230,138,.65);}
+.amb-cross{position:absolute;left:35px;bottom:19px;width:14px;height:14px;}
+.amb-cross::before{content:"";position:absolute;left:5px;top:0;width:4px;height:14px;border-radius:1px;background:#DC2626;}
+.amb-cross::after{content:"";position:absolute;left:0;top:5px;width:14px;height:4px;border-radius:1px;background:#DC2626;}
+.amb-sl{position:absolute;bottom:42px;width:12px;height:7px;border-radius:3px 3px 0 0;}
+.amb-sl.r{left:32px;background:#EF4444;animation:sirR .5s steps(1) infinite;}
+.amb-sl.b{left:46px;background:#3B82F6;animation:sirB .5s steps(1) infinite;}
+.amb-wh{position:absolute;bottom:0;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#0F172A;border:4px solid #64748B;}
+.amb-wh.w1{left:12px;}.amb-wh.w2{right:14px;}
+.amb-glow{position:absolute;left:-20px;right:-20px;bottom:-7px;height:12px;border-radius:50%;filter:blur(4px);
+          animation:sirGlow .5s steps(1) infinite;}
+@keyframes ambA{
+  0%,51%{transform:translateX(-62vw);opacity:0;}
+  52%{transform:translateX(-62vw);opacity:1;animation-timing-function:cubic-bezier(.2,.7,.3,1);}
+  66%{transform:translateX(0);opacity:1;}
+  90%{transform:translateX(0);opacity:1;}
+  97%,100%{transform:translateX(0);opacity:0;}}
+@keyframes sirR{0%{opacity:1;box-shadow:0 0 12px 4px rgba(239,68,68,.85);}50%{opacity:.2;box-shadow:none;}}
+@keyframes sirB{0%{opacity:.2;box-shadow:none;}50%{opacity:1;box-shadow:0 0 12px 4px rgba(59,130,246,.85);}}
+@keyframes sirGlow{0%{background:rgba(239,68,68,.55);}50%{background:rgba(59,130,246,.55);}}
+@media(max-width:600px){.veh.amb{scale:.72;transform-origin:100% 100%;margin-left:-190px;}.veh.a,.veh.b{z-index:1;}}
+
+/* Scene: sky, skyline, street lamps, pedestrians */
+.sky{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
+.sun{position:absolute;right:6%;top:14px;width:46px;height:46px;border-radius:50%;
+     background:radial-gradient(circle,rgba(253,230,138,.95) 0 36%,rgba(242,169,0,.32) 38% 60%,transparent 70%);
+     animation:pulse 6s ease-in-out infinite;}
+.cloud{position:absolute;left:var(--x,10%);height:14px;width:56px;border-radius:14px;background:rgba(128,128,128,.17);
+       animation:drift var(--t,90s) linear infinite;animation-delay:var(--dl,0s);}
+.cloud::before,.cloud::after{content:"";position:absolute;background:inherit;border-radius:50%;}
+.cloud::before{width:26px;height:26px;left:9px;top:-13px;}
+.cloud::after{width:19px;height:19px;left:30px;top:-8px;}
+@keyframes drift{from{left:-100px;}to{left:100%;}}
+.far{position:absolute;left:0;right:0;bottom:50px;height:150px;
+     background:linear-gradient(180deg,rgba(128,128,128,.08),rgba(128,128,128,.22));
+     clip-path:polygon(0 100%,0 62%,3% 62%,3% 48%,6% 48%,6% 70%,9% 70%,9% 40%,12% 40%,12% 56%,16% 56%,16% 34%,19% 34%,19% 60%,23% 60%,23% 50%,27% 50%,27% 72%,31% 72%,31% 44%,34% 44%,34% 28%,37% 28%,37% 58%,41% 58%,41% 66%,45% 66%,45% 38%,49% 38%,49% 54%,53% 54%,53% 30%,56% 30%,56% 62%,60% 62%,60% 46%,64% 46%,64% 70%,68% 70%,68% 36%,72% 36%,72% 56%,76% 56%,76% 42%,80% 42%,80% 64%,84% 64%,84% 32%,87% 32%,87% 58%,91% 58%,91% 48%,95% 48%,95% 68%,100% 68%,100% 100%);}
+.pave{position:absolute;left:0;right:0;bottom:44px;height:7px;background:rgba(128,128,128,.24);border-top:1px solid rgba(128,128,128,.42);}
+.bld{position:absolute;bottom:51px;left:var(--x);width:var(--w);height:var(--h);box-sizing:border-box;border-radius:3px 3px 0 0;
+     background:linear-gradient(180deg,var(--bt,rgba(128,128,128,.30)),rgba(128,128,128,.13));
+     border:1px solid rgba(128,128,128,.5);border-bottom:0;}
+.bld .win{position:absolute;left:8px;right:8px;top:var(--pt);bottom:var(--pb);display:grid;
+          grid-template-columns:repeat(var(--c),1fr);gap:4px;align-content:start;}
+.bld .win i{display:block;height:8px;border-radius:1px;background:rgba(128,128,128,.26);}
+.bld .win i.on{background:#FDE68A;box-shadow:0 0 5px rgba(253,230,138,.55);}
+.bld .win i.tw{animation:twk var(--d,5s) ease-in-out infinite;animation-delay:var(--s,0s);}
+@keyframes twk{0%,100%{opacity:1;}50%{opacity:.15;}}
+.bld b{position:absolute;display:block;}
+.bld .door{left:50%;bottom:0;width:14px;height:18px;margin-left:-7px;border-radius:2px 2px 0 0;background:rgba(15,23,42,.5);}
+.bld .ant{left:50%;top:-24px;width:2px;height:24px;margin-left:-1px;background:rgba(128,128,128,.7);}
+.bld .ant.tall{top:-34px;height:34px;}
+.bld .ant::after{content:"";position:absolute;left:-2px;top:-5px;width:6px;height:6px;border-radius:50%;background:#EF4444;
+                 box-shadow:0 0 8px 3px rgba(239,68,68,.7);animation:beacon 1.6s steps(1) infinite;}
+@keyframes beacon{0%{opacity:1;}50%{opacity:.15;}}
+.bld .hsign{left:50%;top:8px;width:22px;height:22px;margin-left:-11px;border-radius:3px;background:#F8FAFC;border:1px solid rgba(100,116,139,.55);}
+.bld .hsign::before{content:"";position:absolute;left:8px;top:3px;width:4px;height:14px;background:#DC2626;border-radius:1px;}
+.bld .hsign::after{content:"";position:absolute;left:3px;top:8px;width:14px;height:4px;background:#DC2626;border-radius:1px;}
+.bld .awn{left:-3px;right:-3px;bottom:20px;height:9px;border-radius:0 0 4px 4px;
+          background:repeating-linear-gradient(90deg,#EF4444 0 9px,#F8FAFC 9px 18px);}
+.bld .sfront{left:8px;right:8px;bottom:0;height:20px;border-radius:2px 2px 0 0;background:rgba(253,230,138,.6);}
+.bld .roof{left:-6px;right:-6px;top:-22px;height:22px;background:#C2410C;clip-path:polygon(50% 0,100% 100%,0 100%);}
+.slp{position:absolute;bottom:50px;width:3px;height:52px;margin-left:-1px;background:#64748B;border-radius:1px;}
+.slp::before{content:"";position:absolute;left:-9px;top:-3px;width:14px;height:5px;border-radius:3px;background:#FDE68A;
+             box-shadow:0 0 8px 2px rgba(253,230,138,.7);}
+.slp::after{content:"";position:absolute;left:-22px;top:-17px;width:40px;height:40px;border-radius:50%;
+            background:radial-gradient(circle,rgba(253,230,138,.5),transparent 70%);animation:pulse 4s ease-in-out infinite;}
+/* Pedestrians walk on the pavement behind the road; one waits at the traffic light and reacts to the crash */
+.ped{position:absolute;bottom:47px;left:var(--x,0%);width:21px;height:38px;
+     animation:strollR var(--dur,36s) linear infinite;animation-delay:var(--dl,0s);}
+.ped.rev{animation-name:strollL;}
+.ped.kid{scale:.72;transform-origin:50% 100%;}
+.ped.stand{animation:none;}
+@keyframes strollR{from{left:-5%;}to{left:105%;}}
+@keyframes strollL{from{left:105%;}to{left:-5%;}}
+.pv{position:absolute;inset:0;}
+.ped.rev .pv{transform:scaleX(-1);}
+.pf{position:absolute;inset:0;animation:bob calc(var(--st,.8s) / 2) ease-in-out infinite alternate;}
+.pf i{position:absolute;display:block;}
+.pf .hd{left:6px;top:0;width:9px;height:9px;border-radius:50%;background:#F1C27D;}
+.pf .hd::before{content:"";position:absolute;left:-1px;top:-1px;width:11px;height:5px;border-radius:6px 6px 1px 1px;background:var(--hr,#1F2937);}
+.pf .bd{left:4px;top:9px;width:13px;height:16px;border-radius:5px 5px 3px 3px;background:var(--c);}
+.pf .lg{top:24px;width:5px;height:14px;border-radius:2px 2px 1px 1px;background:#475569;transform-origin:50% 0;
+        animation:swing var(--st,.8s) ease-in-out infinite alternate;}
+.pf .lg::after{content:"";position:absolute;left:0;bottom:-1px;width:8px;height:3px;border-radius:2px;background:#0F172A;}
+.pf .l1{left:4px;}
+.pf .l2{left:11px;animation-direction:alternate-reverse;}
+.pf .arm{top:10px;left:8px;width:4px;height:12px;border-radius:2px;background:var(--c);filter:brightness(.8);transform-origin:50% 0;
+         animation:swing var(--st,.8s) ease-in-out infinite alternate-reverse;}
+.pf .a2{animation-direction:alternate;}
+.pf .bag{left:14px;top:19px;width:7px;height:9px;border-radius:2px;background:#F2A900;}
+.pf .phone{left:13px;top:15px;width:4px;height:7px;border-radius:1px;background:#0F172A;}
+.ped.stand .lg,.ped.stand .arm{animation:none;}
+.ped.stand .pf{animation-duration:2.4s;}
+.ped .alert{position:absolute;left:3px;top:-18px;width:15px;height:15px;border-radius:50%;background:#EF4444;color:#fff;
+            font:700 11px/15px var(--mono);text-align:center;opacity:0;animation:react 9s infinite;}
+@keyframes react{0%,41%{opacity:0;transform:translateY(4px) scale(.6);}43%{opacity:1;transform:none;}70%{opacity:1;}74%,100%{opacity:0;}}
+@keyframes swing{from{transform:rotate(-28deg);}to{transform:rotate(28deg);}}
+@keyframes bob{from{transform:translateY(0);}to{transform:translateY(-1.5px);}}
+@media(max-width:760px){.bld.hm{display:none;}}
+@media(max-width:520px){.bld.hs{display:none;}}
+
 /* "How to read" and "What it says" notes under every chart */
 .howto,.takeaway{display:flex;gap:12px;align-items:baseline;padding:9px 14px;margin:6px 0 0;font-size:.9rem;line-height:1.5;
                  border-radius:4px;border:1px solid var(--line);background:var(--card);}
@@ -429,18 +671,40 @@ __ANIM__
 """
 
 
-# Keep the road-sign theme but eliminate constant browser animation and SVG noise.
-st.markdown(CSS.replace("__ANIM__", "").replace('__NOISE__', '')
-            .replace("__BGANIM__", "none") +
-            "<style>*,*::before,*::after{animation:none!important;transition:none!important;} .fill{width:var(--w)!important;}</style>",
-            unsafe_allow_html=True)
+def page_anim_css():
+    out = []
+    for key, kf in (("overview", "riseA"), ("explore", "riseB"), ("model", "riseC"), ("predict", "riseE")):
+        out.append(f"@keyframes {kf}{{from{{opacity:0;transform:translateY(22px)}}to{{opacity:1;transform:none}}}}")
+        out.append(f".st-key-page_{key}>*{{animation:{kf} .6s cubic-bezier(.2,.75,.25,1) backwards}}")
+        for i in range(2, 21):
+            out.append(f".st-key-page_{key}>*:nth-child({i}){{animation-delay:{min((i - 1) * 60, 800)}ms}}")
+    return "".join(out)
+
+
+_NOISE_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n' x='0' y='0' width='100%' height='100%'>"
+              "<feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/>"
+              "<feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 -.3'/></filter>"
+              "<rect width='160' height='160' filter='url(#n)' opacity='.5'/></svg>")
+_NOISE_URI = "data:image/svg+xml," + urllib.parse.quote(_NOISE_SVG)
+BG_ANIMATE = os.getenv("ACCIDENTIQ_BG_ANIMATE", "1") != "0"  # Set to 0 on slower devices; collision animation stays.
+st.markdown(CSS.replace("__ANIM__", page_anim_css()).replace("__NOISE__", _NOISE_URI)
+            .replace("__BGANIM__", "bgdrift 70s linear infinite" if BG_ANIMATE else "none"), unsafe_allow_html=True)
+
+def loader_html(title, sub=""):
+    return ('<div class="loader"><div class="lroad"><span class="lcar">🚗</span></div>'
+            f'<div class="loader-title">{html.escape(title)}</div><div class="loader-sub">{html.escape(sub)}</div></div>')
 
 
 @contextmanager
 def loading(title, sub=""):
-    """Native spinner; no artificial delay or animated scene."""
-    with st.spinner(title):
+    """Show the driving-car animation while a slow step (loading the model, scoring a scenario) runs."""
+    box = st.empty()
+    box.markdown(loader_html(title, sub), unsafe_allow_html=True)
+    try:
         yield
+    finally:
+        box.empty()
+
 
 # ================================================================= helpers
 def pct(x):
@@ -495,6 +759,103 @@ def hero(tag, title, sub, chips=None, extra=""):
     ch = "".join(f'<span class="hchip">{html.escape(c)}</span>' for c in (chips or []))
     st.markdown(f'<div class="hero"><span class="tag">{tag}</span><div class="hero-title">{title}</div><p>{sub}</p>'
                 + (f'<div class="chips">{ch}</div>' if ch else "") + extra + "</div>", unsafe_allow_html=True)
+
+
+# ---- scene dressing: sky, skyline, street lamps, pedestrians (pure HTML + CSS, no images)
+_T_BLUE, _T_CYAN, _T_AMB = "rgba(79,107,237,.30)", "rgba(56,163,216,.28)", "rgba(242,169,0,.26)"
+_T_GREEN, _T_RED, _T_GREY = "rgba(34,176,125,.24)", "rgba(239,68,68,.22)", "rgba(128,128,128,.30)"
+
+
+def _windows(cols, rows, seed):
+    """Lit / unlit / flickering windows, random but the same on every run."""
+    rnd = random.Random(seed)
+    out = []
+    for _ in range(cols * rows):
+        r = rnd.random()
+        if r < .16:
+            out.append(f'<i class="on tw" style="--s:{rnd.uniform(0, 6):.1f}s;--d:{rnd.uniform(3, 7):.1f}s"></i>')
+        elif r < .58:
+            out.append('<i class="on"></i>')
+        else:
+            out.append("<i></i>")
+    return "".join(out)
+
+
+def building(x, w, h, tint, kind="", seed=1, hide=""):
+    pad_t = 36 if kind == "hospital" else 10
+    pad_b = 34 if kind == "shop" else 24
+    cols = max(2, (w - 16 + 4) // 11)
+    rows = max(1, (h - pad_t - pad_b + 4) // 12)
+    extra = {"tower": '<b class="ant"></b>', "sky": '<b class="ant tall"></b>', "hospital": '<b class="hsign"></b>',
+             "shop": '<b class="awn"></b><b class="sfront"></b>', "house": '<b class="roof"></b>'}.get(kind, "")
+    door = "" if kind == "shop" else '<b class="door"></b>'
+    return (f'<div class="bld {hide}" style="--x:{x}%;--w:{w}px;--h:{h}px;--bt:{tint};--pt:{pad_t}px;--pb:{pad_b}px;--c:{cols}">'
+            f'{extra}<div class="win">{_windows(cols, rows, seed)}</div>{door}</div>')
+
+
+# x %, width, height, tint, kind, hide-on-small-screens class. Low buildings in the middle keep the severity badge clear.
+_SKYLINE = [(0.8, 58, 98, _T_BLUE, "", 1, "hm"), (9, 46, 134, _T_CYAN, "tower", 2, ""), (16.5, 74, 66, _T_AMB, "shop", 3, "hs"),
+            (28.5, 90, 110, _T_GREY, "hospital", 4, ""), (41, 60, 74, _T_GREEN, "", 5, "hm"),
+            (49.5, 66, 52, _T_RED, "house", 6, "hs"), (58, 56, 76, _T_AMB, "", 7, "hm"),
+            (65, 52, 138, _T_BLUE, "sky", 8, ""), (74.5, 64, 104, _T_CYAN, "tower", 9, "hm"),
+            (84, 56, 92, _T_AMB, "", 10, ""), (92.5, 48, 68, _T_GREY, "shop", 11, "hm")]
+SKY = ('<div class="sky"><i class="sun"></i>'
+       '<i class="cloud" style="top:20px;--x:12%;--t:90s;--dl:-20s"></i>'
+       '<i class="cloud" style="top:52px;--x:46%;--t:120s;--dl:-70s"></i>'
+       '<i class="cloud" style="top:30px;--x:78%;--t:100s;--dl:-45s"></i><div class="far"></div></div>'
+       '<div class="pave"></div>')
+SKYLINE = "".join(building(*b[:6], hide=b[6]) for b in _SKYLINE)
+LAMPS = "".join(f'<i class="slp" style="left:{x}%"></i>' for x in (14, 37, 60, 88))
+
+
+def ped_html(color, dur, dl, kind="", rev=False, st_="0.8s", hair="#1F2937", x=0):
+    """One pedestrian: head, body, swinging arms and legs. kind: bag, kid, stand (waits at the lights and reacts)."""
+    cls = "ped" + (" rev" if rev else "") + (f" {kind}" if kind else "")
+    extra = ('<i class="bag"></i>' if "bag" in kind else "") + ('<i class="phone"></i>' if "stand" in kind else "")
+    alert = '<i class="alert">!</i>' if "stand" in kind else ""
+    return (f'<div class="{cls}" style="--c:{color};--dur:{dur}s;--dl:{dl}s;--x:{x}%;--st:{st_};--hr:{hair}">{alert}'
+            f'<div class="pv"><div class="pf"><i class="hd"></i><i class="arm a1"></i><i class="bd"></i>'
+            f'<i class="lg l1"></i><i class="lg l2"></i><i class="arm a2"></i>{extra}</div></div></div>')
+
+
+PEDS = "".join([
+    ped_html("#14B8A6", 36, -4, "bag", x=20),                        # walker with a bag
+    ped_html("#EC4899", 40, -22, x=45),                              # parent ...
+    ped_html("#FACC15", 40, -21.3, "kid", st_="0.55s", hair="#7C2D12", x=43),  # ... and child
+    ped_html("#F97316", 16, -9, rev=True, st_="0.45s", x=70),        # jogger
+    ped_html("#8B5CF6", 44, -30, rev=True, hair="#78350F", x=88),    # walker going the other way
+    ped_html("#3B82F6", 0, 0, "stand", x=67),                        # waits at the traffic light
+])
+
+SCENERY = (
+    '<div class="scenery">' + LAMPS + '<div class="tree big"><div class="trunk"></div><div class="crown"></div></div>'
+    '<div class="tree sm"><div class="trunk"></div><div class="crown"></div></div>'
+    '<div class="tlight"><div class="pole"></div><div class="box"><i class="lamp r"></i><i class="lamp y"></i>'
+    '<i class="lamp g"></i></div></div></div>')
+MOTORCYCLE = ('<div class="mc"><div class="w w1"></div><div class="w w2"></div><div class="eng"></div><div class="fork"></div>'
+              '<div class="tank"></div><div class="seat"></div><div class="rider"></div></div>')
+
+
+def scene_html():
+    """Collision animation for inside the hero card. Loops Slight, Serious, Fatal; only the severity name is shown."""
+    sevs = [dict(label=SEV_LABEL[c], color=SEV_COLOR[SEV_LABEL[c]], delay=f"{k * 9}s") for k, c in enumerate([3, 2, 1])]
+    badges = "".join(
+        f'<div class="badge{" first" if k == 0 else ""}" style="--bc:{x["color"]};--dl:{x["delay"]}"><i></i>{x["label"]}</div>'
+        for k, x in enumerate(sevs))
+    bursts = "".join(f'<div class="burst" style="--bc:{x["color"]};--dl:{x["delay"]}"></div>' for x in sevs)
+    sparks = "".join(f'<i class="spark" style="--dx:{dx}px;--dy:{dy}px"></i>'
+                     for dx, dy in [(-70, -50), (-46, -78), (-14, -92), (18, -88), (50, -74), (76, -46), (-88, -18), (90, -14)])
+    return (
+        '<div class="scene"><div class="stage">' + SKY + SKYLINE + SCENERY + PEDS + f'<div class="layer">{sparks}'
+        '<div class="veh a" style="--c:#F2A900"><div class="car"><div class="cab"></div><div class="body"></div>'
+        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
+        '<div class="veh b" style="--c:#6366F1"><div class="car flip"><div class="cab"></div><div class="body"></div>'
+        '<div class="wh w1"></div><div class="wh w2"></div></div></div>'
+        '<div class="veh amb"><i class="amb-glow"></i><div class="amb-box"></div><i class="amb-cross"></i>'
+        '<i class="amb-sl r"></i><i class="amb-sl b"></i><div class="amb-cab"></div>'
+        '<div class="amb-wh w1"></div><div class="amb-wh w2"></div></div></div>'
+        f'{bursts}{badges}<div class="road"></div>{MOTORCYCLE}</div>'
+        '<div class="scene-foot">WATCH: TWO VEHICLES COLLIDE, AN AMBULANCE ARRIVES AND THE BADGE SHOWS HOW SEVERE IT WAS. CLICK AND HOLD TO FREEZE THE FRAME.</div></div>')
 
 
 def section(title, sub=None, n=None):
@@ -747,7 +1108,7 @@ def init_page(page):
         st.error("Missing notebook exports: " + ", ".join(missing) + ". Copy them into the data folder.")
         return False
     data = {}
-    with st.spinner("Reading notebook exports…"):
+    with loading("Reading notebook exports…", "Loading only the data needed for this page"):
         res = read(FILE_RES, folder, stamp(FILE_RES))
         pred, meta = prediction_records(folder, FILE_PRED, stamp(FILE_PRED))
         SETTINGS = {}
@@ -852,7 +1213,7 @@ def pick_row(df, model, method):
 
 
 def score_bars(classes, proba, base, top):
-    """Static horizontal score bars; the thin mark shows the full-data severity share."""
+    """Animated score bars; the thin mark shows the full-data severity share."""
     rows = []
     for i, (c, p) in enumerate(zip(classes, proba)):
         rows.append(
@@ -1346,7 +1707,7 @@ def overview():
     with keyed("page_overview"):
         hero("Dashboard", "What the collision data shows",
              "Every collision ends as Slight, Serious or Fatal. Start with the summary, then the severity mix, the map and the trend.",
-             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra="")
+             chips=[f"DfT STATS19 · Great Britain", f"{YEARS[0]}–{YEARS[1]}", f"{len(acc):,} collisions"], extra=scene_html())
         with st.expander("Filters (optional) · the cards, charts and map below follow them", expanded=False):
             f = dashboard_filters()
         if f is None:
