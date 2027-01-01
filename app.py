@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.3 (all 15 experiments and clean model selection).
+AccidentIQ — FYP presentation edition v7.4 (CatBoost wrapper support and minority-class recalls).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -94,6 +94,23 @@ REPORT_TEST_ROWS = [
     ("CatBoost", "RUS + SMOTENC", .415, .426),
     ("CatBoost", "SMOTE", .428, .430),
     ("CatBoost", "Borderline-SMOTE", .420, .421),
+]
+REPORT_RECALL_ROWS = [
+    ("Random Forest","No balancing",.304,.297),
+    ("Random Forest","Class weights",.269,.339),
+    ("Random Forest","RUS + SMOTENC",.263,.394),
+    ("Random Forest","SMOTE",.454,.258),
+    ("Random Forest","Borderline-SMOTE",.475,.349),
+    ("LightGBM","No balancing",.465,.238),
+    ("LightGBM","Class weights",.624,.190),
+    ("LightGBM","RUS + SMOTENC",.257,.339),
+    ("LightGBM","SMOTE",.413,.348),
+    ("LightGBM","Borderline-SMOTE",.411,.353),
+    ("CatBoost","No balancing",.330,.372),
+    ("CatBoost","Class weights",.641,.248),
+    ("CatBoost","RUS + SMOTENC",.316,.324),
+    ("CatBoost","SMOTE",.233,.281),
+    ("CatBoost","Borderline-SMOTE",.317,.344),
 ]
 REPORT_FACTORS = [
     ("Pedestrian involvement", .045),
@@ -1478,7 +1495,9 @@ def load_model_file(folder, file, version):
 
 
 def load_for_page():
-    gone = missing_files([MODEL_FILE, SETTINGS_FILE])
+    gone = missing_files([SETTINGS_FILE])
+    if not any((Path(folder)/n).is_file() for n in (MODEL_FILE, "STATS19_Model_CatBoost.joblib")):
+        gone.append(MODEL_FILE)
     if gone:
         need_files(gone, "This page")
         return None
@@ -1488,11 +1507,42 @@ def load_for_page():
         st.error(f"Could not read model settings: {type(e).__name__}: {e}")
         return None
 
+def safe_attr(obj, name, default=None):
+    try:
+        return getattr(obj,name,default)
+    except Exception:
+        return default
+
+
 def model_columns(pipe, settings):
-    """The predictors the saved model expects, in order."""
-    inner = getattr(pipe, "pipeline", pipe)
-    cols = getattr(inner.named_steps["prep"], "feature_names_in_", None)
-    return list(cols) if cols is not None else list(settings["features"])
+    """Find the fitted preprocessing input columns, keeping their exact training order."""
+    for _,node in fitted_model_nodes(pipe):
+        named=safe_attr(node,"named_steps",{})
+        try:
+            step=named.get("prep") if hasattr(named,"get") else None
+        except Exception:
+            step=None
+        cols=safe_attr(step,"feature_names_in_")
+        if cols is not None:
+            return list(cols)
+        # A fitted Pipeline's feature_names_in_ describes the original inputs.
+        if safe_attr(node,"steps"):
+            cols=safe_attr(node,"feature_names_in_")
+            if cols is not None:
+                return list(cols)
+    cols=settings.get("features")
+    if cols is not None and len(cols):
+        return list(cols)
+    raise ValueError("The saved model settings do not contain the trained feature list.")
+
+
+def model_classes(pipe):
+    """Prefer the outer decision wrapper's class order; fall back to the fitted pipeline."""
+    for _,node in fitted_model_nodes(pipe):
+        classes=safe_attr(node,"classes_")
+        if classes is not None:
+            return [int(c) for c in classes]
+    raise ValueError("No fitted severity classes were found in the exported model.")
 
 
 def time_values(when, hour):
@@ -2097,31 +2147,145 @@ def model_stats(name):
     return pick_row(T, name, method_of(name))
 
 
+def fitted_model_nodes(pipe):
+    """Traverse a single fitted estimator through common notebook/scikit-learn wrappers.
+    Only the final pipeline step is inspected; a preprocessor or ensemble member alone
+    cannot make an unrelated model qualify as CatBoost.
+    """
+    links=("pipeline","pipeline_","_pipeline","pipe","pipe_","_pipe","base_pipeline","fitted_pipeline",
+           "estimator","estimator_","_estimator","best_estimator_","base_estimator","base_estimator_",
+           "model","model_","_model","base_model","base_model_","fitted_model","wrapped_model",
+           "classifier","classifier_","_classifier","clf","clf_","_clf","predictor","cb","_cb","cat_model","catboost_model","inner","inner_","base","base_")
+    queue=[("saved object",pipe)]
+    seen=set()
+    while queue and len(seen)<80:
+        path,obj=queue.pop(0)
+        if obj is None or id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        yield path,obj
+        steps=safe_attr(obj,"steps")
+        if isinstance(steps,(list,tuple)) and steps:
+            last=steps[-1]
+            if isinstance(last,(list,tuple)) and len(last)==2:
+                queue.append((f"{path}.{last[0]}",last[1]))
+                continue
+        # Avoid accepting one member of a voting/stacking ensemble or search candidates.
+        cls=type(obj)
+        if ("voting" in cls.__name__.casefold() or "stacking" in cls.__name__.casefold()
+                or cls.__module__.split(".")[0] in ("catboost","xgboost","lightgbm")):
+            continue
+        children=[]
+        for attr in links:
+            child=safe_attr(obj,attr)
+            if child is not None and child is not obj and (callable(safe_attr(child,"predict")) or safe_attr(child,"steps") is not None):
+                children.append((f"{path}.{attr}",child))
+        # Notebook decision-rule wrappers can use arbitrary attribute names. Inspect only
+        # single fitted predictor objects, never lists of candidate/ensemble estimators.
+        try:
+            attributes=vars(obj)
+        except TypeError:
+            attributes={}
+        if not children and not cls.__module__.startswith(("sklearn.","imblearn.")):
+            for attr,child in attributes.items():
+                if attr not in links and child is not obj and callable(safe_attr(child,"predict")) and callable(safe_attr(child,"predict_proba")):
+                    children.append((f"{path}.{attr}",child))
+        queue.extend(children)
+
+
 def is_catboost_pipeline(pipe):
-    inner = getattr(pipe, "pipeline", pipe)
-    steps = getattr(inner, "steps", ())
-    estimator = steps[-1][1] if steps else inner
-    cls = type(estimator)
-    return cls.__module__.split(".")[0] == "catboost" or cls.__name__ == "CatBoostClassifier"
+    """Identify the actual fitted CatBoost classifier, not the filename or wrapper name."""
+    found=False
+    conflicting=False
+    for _,obj in fitted_model_nodes(pipe):
+        cls=type(obj)
+        module=cls.__module__.split(".")[0]
+        name=cls.__name__.casefold()
+        bases=tuple((base.__module__.split(".")[0],base.__name__.casefold()) for base in cls.__mro__)
+        if any((mod=="catboost" and kind in ("catboost","catboostclassifier")) or kind=="catboostclassifier" for mod,kind in bases):
+            found=True
+        if module in ("xgboost","lightgbm") or name in ("randomforestclassifier","xgbclassifier","xgbseverity","lgbmclassifier"):
+            conflicting=True
+        if "votingclassifier" in name or "stackingclassifier" in name:
+            conflicting=True
+    return found and not conflicting
+
+
+def saved_decision_weights(pipe):
+    """Return verifiable weights from a custom decision-rule wrapper when exposed."""
+    for _,obj in fitted_model_nodes(pipe):
+        if type(obj).__module__.split(".")[0] in ("catboost","sklearn","imblearn"):
+            continue
+        for attr in ("decision_weights","weights_fatal_serious_slight","weights","weights_","class_weights","class_weights_"):
+            raw=safe_attr(obj,attr)
+            if raw is None or callable(raw):
+                continue
+            if isinstance(raw,dict):
+                raw=[raw.get(c,raw.get(str(c),raw.get(SEV_LABEL[c],raw.get(SEV_LABEL[c].lower())))) for c in (1,2,3)]
+            try:
+                w=np.asarray(raw,dtype=float).ravel()
+                if w.size==3 and np.isfinite(w).all():
+                    return w
+            except (TypeError,ValueError):
+                pass
+        for f,s_ in (("wf","ws"),("Wf","Ws"),("w_f","w_s"),("w_fatal","w_serious"),("fatal_weight","serious_weight"),("weight_fatal","weight_serious")):
+            w1,w2=safe_attr(obj,f),safe_attr(obj,s_)
+            if w1 is not None and w2 is not None:
+                try:
+                    w=np.asarray([w1,w2,1.0],dtype=float)
+                    if np.isfinite(w).all():
+                        return w
+                except (TypeError,ValueError):
+                    pass
+    return None
 
 
 def choose_model():
-    """Load the actual final CatBoost only; never rename an unrelated estimator."""
-    try:
-        with loading("Loading final CatBoost…", "No balancing · tuned decision rule"):
-            pipe = load_model_file(folder, MODEL_FILE, stamp(MODEL_FILE))
-    except Exception as exc:
-        st.error(f"Could not load the trained CatBoost model ({type(exc).__name__}). "
-                 "Check the final model export, stats19_models.py and package versions from your notebook.")
-        return None
-    if not is_catboost_pipeline(pipe):
-        st.error("The saved final model is not a recognisable CatBoost classifier. Export the actual trained CatBoost pipeline from the notebook.")
-        return None
-    st.markdown(
-        '<div class="bestm"><div class="who"><span class="star">★</span><div>'
-        '<div class="nm">CatBoost<small>Selected model</small></div>'
-        '<div class="sub">No balancing · tuned decision rule</div></div></div></div>', unsafe_allow_html=True)
-    return best_model, pipe
+    """Load the genuine CatBoost final model and verify the nested fitted classifier."""
+    diagnostics=[]
+    for file in (MODEL_FILE,"STATS19_Model_CatBoost.joblib"):
+        if not (Path(folder)/file).is_file():
+            continue
+        try:
+            with loading("Loading final CatBoost…","Checking the fitted classifier and decision rule"):
+                pipe=load_model_file(folder,file,stamp(file))
+            chain=" → ".join(type(obj).__name__ for _,obj in fitted_model_nodes(pipe))
+            if not is_catboost_pipeline(pipe):
+                diagnostics.append(f"{file}: detected {chain or 'unknown estimator'}; no genuine CatBoost classifier found.")
+                del pipe
+                continue
+            if not callable(safe_attr(pipe,"predict")) or not callable(safe_attr(pipe,"predict_proba")):
+                diagnostics.append(f"{file}: CatBoost was found but the exported wrapper has no usable prediction methods.")
+                del pipe
+                continue
+            weights=saved_decision_weights(pipe)
+            if weights is not None and not np.allclose(weights,REPORT_WEIGHTS,atol=.015,rtol=0):
+                diagnostics.append(f"{file}: the saved decision-rule weights differ from the final FYP model.")
+                del pipe
+                continue
+            if file!=MODEL_FILE and weights is None:
+                diagnostics.append(f"{file}: CatBoost found, but the separate export's final tuned weights could not be verified.")
+                del pipe
+                continue
+            st.markdown('<div class="bestm"><div class="who"><span class="star">★</span><div>'
+                        '<div class="nm">CatBoost<small>Selected model</small></div>'
+                        '<div class="sub">No balancing · tuned decision rule</div></div></div></div>', unsafe_allow_html=True)
+            if file!=MODEL_FILE:
+                st.caption(f"Using the verified CatBoost-specific export: {file}.")
+            return best_model,pipe,file
+        except Exception as exc:
+            diagnostics.append(f"{file}: loading error ({type(exc).__name__}).")
+    # Do not keep an unverified model resident in the one-model cache.
+    slot=model_slot()
+    slot["pipe"],slot["key"]=None,None
+    gc.collect()
+    st.error("Could not verify a genuine final CatBoost classifier in the saved model. Export the selected CatBoost pipeline from your final notebook.")
+    if diagnostics:
+        with st.expander("Model file diagnostic",expanded=True):
+            for diagnostic in diagnostics:
+                st.markdown(f"- {diagnostic}")
+    st.info("Replace STATS19_Best_Model.joblib and its matching model settings/test exports together. A renamed unrelated estimator will not be accepted as CatBoost.")
+    return None
 
 
 def verdict_card(top, hi_score, base_fs):
@@ -2140,7 +2304,7 @@ def verdict_card(top, hi_score, base_fs):
 def predict_tab(pipe, cols, vals, when, hour, model_name):
     X = build_frame(cols, vals, [(when, hour, {})])
     proba = pipe.predict_proba(X)[0]
-    classes = [int(c) for c in pipe.classes_]
+    classes = model_classes(pipe)
     top = int(pipe.predict(X)[0])                      # the decision rule is applied inside predict()
     base, base_fs = base_rates(classes)
     hi_score = float(sum(p_ for c, p_ in zip(classes, proba) if c <= 2))
@@ -2166,7 +2330,7 @@ def whatif_tab(pipe, cols, vals, when, hour):
     st.caption("Same details as on the left, tested across a whole day and a whole year. These are your own assumptions, not a "
                "forecast: the model learned from past collisions and does not know future weather."
                + (" Light is set from the date and hour here." if "light_conditions" in vals else ""))
-    classes = [int(c) for c in pipe.classes_]
+    classes = model_classes(pipe)
     hi_idx = [i for i, c in enumerate(classes) if c <= 2]
     base, base_fs = base_rates(classes)
 
@@ -2222,8 +2386,12 @@ def predictor_content():
     selected = choose_model()
     if selected is None:
         return
-    chosen, pipe = selected
-    cols = model_columns(pipe, settings)
+    chosen, pipe, model_filename = selected
+    try:
+        cols = model_columns(pipe, settings)
+    except (KeyError,ValueError,TypeError) as exc:
+        st.error(f"Could not identify the trained feature list: {exc}")
+        return
     try:
         with st.spinner("Preparing input defaults…"):
             predict_profile = predictor_profile(folder, FILE_ACC, stamp(FILE_ACC), tuple(sorted(set(ui_columns(cols)))),
@@ -2243,7 +2411,7 @@ def predictor_content():
             if "Hotspot_Cluster" in cols:
                 st.caption("Location cluster is estimated from the selected police force and urban/rural area.")
             submitted=st.form_submit_button("Run prediction",type="primary",use_container_width=True)
-    token=(folder,FILE_ACC,stamp(FILE_ACC),stamp(MODEL_FILE),stamp(SETTINGS_FILE),tuple(cols))
+    token=(folder,FILE_ACC,stamp(FILE_ACC),model_filename,stamp(model_filename),stamp(SETTINGS_FILE),tuple(cols))
     if submitted:
         st.session_state["accidentiq_prediction_inputs"]=(token,vals,when,hour)
     saved=st.session_state.get("accidentiq_prediction_inputs")
@@ -2665,7 +2833,8 @@ def experiment_score_matrix(scores, label):
     """A full-width, five-row visual comparison of all 15 scores."""
     head='<tr><th scope="col">Imbalance option</th>'+''.join(f'<th scope="col">{html.escape(m)}</th>' for m in MODEL_ORDER)+'</tr>'
     lines=[]
-    ceiling=.35 if label=="OOF utility" else .50
+    recall_view=label in ("Test Fatal recall","Test Serious recall")
+    ceiling=1.0 if recall_view else (.35 if label=="OOF utility" else .50)
     ceiling=max(ceiling,max(scores.values()))
     for method in REPORT_METHODS:
         row=[f'<th scope="row">{html.escape(method)}</th>']
@@ -2673,9 +2842,10 @@ def experiment_score_matrix(scores, label):
             key=(model,method)
             value=float(scores[key])
             selected=key==("CatBoost","No balancing")
-            color=ACCENT if selected else CYAN
+            color=ACCENT if selected else (RED if label=="Test Fatal recall" else (ORANGE if label=="Test Serious recall" else CYAN))
+            display=f"{value:.1%}" if recall_view else f"{value:.3f}"
             star='<span class="ai-exp-star" title="Selected by training OOF utility">★</span>' if selected else ""
-            row.append(f'<td class="{"ai-winner" if selected else ""}"><div class="ai-exp-value">{value:.3f}{star}</div>'
+            row.append(f'<td class="{"ai-winner" if selected else ""}"><div class="ai-exp-value">{display}{star}</div>'
                        f'<div class="ai-exp-track"><div class="ai-exp-fill" style="--bar-color:{color};width:{value/ceiling*100:.2f}%"></div></div></td>')
         lines.append('<tr>'+''.join(row)+'</tr>')
     st.markdown('<div class="ai-exp-wrap"><table class="ai-exp-table"><thead>'+head+'</thead><tbody>'+''.join(lines)
@@ -2690,16 +2860,26 @@ def render_model_selection():
     st.markdown('<div class="ai-utility-top"><span><span class="ai-muted">2nd</span> CatBoost · SMOTE <b>0.306</b></span>'
                 '<span><span class="ai-muted">3rd</span> Random Forest · Class weights <b>0.301</b></span></div>',unsafe_allow_html=True)
     utility,source=load_matching_utility()
-    options=(["OOF utility","OOF macro F1","Test macro F1"] if utility is not None else ["OOF macro F1","Test macro F1"])
+    options=(["OOF utility"] if utility is not None else [])+["OOF macro F1","Test macro F1","Test Fatal recall","Test Serious recall"]
     measure=st.radio("Compare all 15 experiments by", options, horizontal=True, key="model_matrix_measure")
     if measure=="OOF utility":
         scores=utility
     elif measure=="OOF macro F1":
         scores={(m,b):oof for m,b,oof,_ in REPORT_TEST_ROWS}
-    else:
+    elif measure=="Test macro F1":
         scores={(m,b):test for m,b,_,test in REPORT_TEST_ROWS}
+    elif measure=="Test Fatal recall":
+        scores={(m,b):fatal for m,b,fatal,_ in REPORT_RECALL_ROWS}
+    else:
+        scores={(m,b):serious for m,b,_,serious in REPORT_RECALL_ROWS}
     experiment_score_matrix(scores,measure)
-    if measure=="Test macro F1":
+    if measure in ("Test Fatal recall","Test Serious recall"):
+        severity="Fatal" if measure=="Test Fatal recall" else "Serious"
+        st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
+        high=max(scores,key=scores.get)
+        selected_score=scores[("CatBoost","No balancing")]
+        st.caption(f"Highest {severity} recall: {high[0]} · {high[1]} ({scores[high]:.1%}). Selected CatBoost: {selected_score:.1%}. The winner was chosen using training utility, not a single test recall.")
+    elif measure=="Test macro F1":
         st.caption("All test results are from the 100,000 unseen collisions. These results were not used to choose the model.")
     elif measure=="OOF utility":
         st.caption(f"All 15 training OOF utility values from the matching notebook export: {source}.")
@@ -2745,13 +2925,27 @@ def model_page():
         key_point("CatBoost improves macro F1 and detects more Fatal and Serious collisions. Accuracy decreases because the model no longer predicts only the majority class. <b>pp</b> = percentage points.")
         left,right=panel_pair([1,1])
         with left:
-            st.markdown("**Best test macro F1 by algorithm**")
+            st.markdown("**Fatal vs Serious recall by model**")
             rows=pd.DataFrame(REPORT_TEST_ROWS,columns=["Model","Imbalance option","OOF macro F1","Test macro F1"])
-            bests=rows.loc[rows.groupby("Model")["Test macro F1"].idxmax()].set_index("Model").loc[MODEL_ORDER]
-            html_table(bests[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
-            st.caption("Each model's best test result. This is evaluation, not the training-based selection criterion.")
-            st.markdown("**What to remember**")
-            st.markdown("Always Slight misses the rare classes. The selected CatBoost gives a more balanced result, even with lower accuracy.")
+            bests=rows.loc[rows.groupby("Model")["Test macro F1"].idxmax()].set_index("Model").loc[MODEL_ORDER].reset_index()
+            recall=pd.DataFrame(REPORT_RECALL_ROWS,columns=["Model","Imbalance option","Fatal recall","Serious recall"])
+            comparison=bests.merge(recall,on=["Model","Imbalance option"],how="left")
+            fig=go.Figure()
+            for label,color in (("Fatal recall",RED),("Serious recall",ORANGE)):
+                vals=comparison[label].to_numpy()
+                fig.add_trace(go.Bar(name=label,x=comparison["Model"],y=vals,marker_color=color,
+                                     text=[f"{v:.1%}" for v in vals],textposition="outside",
+                                     customdata=comparison[["Imbalance option","Test macro F1"]],
+                                     hovertemplate="%{x}<br>%{fullData.name}: %{y:.1%}<br>%{customdata[0]}<br>Macro F1: %{customdata[1]:.3f}<extra></extra>"))
+            style(fig,300)
+            fig.update_layout(barmode="group",margin=dict(l=20,r=15,t=12,b=70),
+                              legend=dict(orientation="h",y=-.2,x=0),showlegend=True)
+            fig.update_yaxes(range=[0,.50],tickformat=".0%",title="Recall")
+            fig.update_xaxes(title=None)
+            show(fig)
+            html_table(comparison.set_index("Model")[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
+            st.caption("Comparison uses each algorithm's highest test macro F1 configuration. All 15 Fatal and Serious recall results are available in the selection matrix above.")
+            st.caption("CatBoost has the highest recall for both classes among these three configurations, not necessarily across all 15 trials.")
         with right:
             st.markdown("**Confusion matrix · CatBoost**")
             cm=pd.DataFrame(REPORT_CONFUSION,index=SEV_ORDER,columns=SEV_ORDER)
