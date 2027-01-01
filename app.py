@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.6 (15-experiment, six-metric heatmap).
+AccidentIQ — FYP presentation edition v7.8 (optional six-metric heatmap).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -2935,8 +2935,8 @@ def experiment_heatmap(utility):
     ]
     # Scores have different distributions: colour expresses observed range within each
     # metric, not differences across metrics. Keep real numerical values in every cell.
-    palette=[("#D6F2E4","#13382B"),("#A9DFC7","#13382B"),("#70C6A2","#10372A"),
-             ("#329B75","#10291F"),("#176B50","#FFFFFF"),("#084B3A","#FFFFFF")]
+    palette=[("#303741","#FFFFFF"),("#50504A","#FFFFFF"),("#78603E","#FFFFFF"),
+             ("#AD7A27","#161616"),("#D59A24","#161616"),(ACCENT,"#161616")]
     bounds=[]
     for _,scores,_ in metrics:
         valid=[float(scores[k]) for k in keys if k in scores]
@@ -2965,9 +2965,9 @@ def experiment_heatmap(utility):
             tip=html.escape(f"{model} · {method} · {label}: {display}",quote=True)
             row.append(f'<td style="background:{bg};color:{fg}" title="{tip}">{display}</td>')
         rows.append(f'<tr class="{row_cls}">'+''.join(row)+'</tr>')
-    legend=('<div class="ai-heat-legend"><span>Lower</span>'+
+    legend=('<div class="ai-heat-legend"><span>Lower · charcoal</span>'+
             ''.join(f'<i style="background:{bg}" aria-hidden="true"></i>' for bg,_ in palette)+
-            '<span>Higher within each metric</span>'
+            '<span>Higher · amber (within each metric)</span>'
             '<span><i style="border:2px solid var(--accent)"></i>Selected model</span>'
             '<span>— Not available</span></div>')
     return legend+'<div class="ai-heat-wrap"><table class="ai-heat-table" aria-label="Heatmap of 15 experiments across six metrics"><thead>'+head+'</thead><tbody>'+''.join(rows)+'</tbody></table></div>'
@@ -2996,9 +2996,10 @@ def render_model_selection():
     else:
         scores={(m,b):serious for m,b,_,serious in REPORT_RECALL_ROWS}
     experiment_score_matrix(scores,measure)
-    st.markdown("**All experiments · six-metric heatmap**")
-    st.markdown(experiment_heatmap(utility),unsafe_allow_html=True)
-    st.caption("Darker green means a higher score relative to the other available scores in the same column. Exact values are shown; colours cannot be compared across different metrics. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
+    if st.checkbox("Show full experiment heatmap (15 experiments × 6 metrics)", value=False, key="model_show_heatmap"):
+        st.markdown("**All experiments · six-metric heatmap**")
+        st.markdown(experiment_heatmap(utility),unsafe_allow_html=True)
+        st.caption("Brighter amber means a higher score relative to the other available scores in the same column; charcoal indicates lower scores. Exact values are shown; colours cannot be compared across different metrics. The gold outline marks the training-selected CatBoost, not the highest score in every column.")
     if measure in ("Test Fatal recall","Test Serious recall"):
         severity="Fatal" if measure=="Test Fatal recall" else "Serious"
         st.caption(f"Recall = percentage of actual {severity} collisions correctly identified. All 15 test scores, thesis Table 4.6.")
@@ -3014,7 +3015,7 @@ def render_model_selection():
     else:
         st.caption("All 15 training OOF macro F1 scores from thesis Table 4.6. OOF macro F1 is not the same as selection utility.")
     if utility is None:
-        st.caption("The thesis reports OOF utility for the top 3 only (Table 4.5). The heatmap shows those three documented utilities and marks the other 12 as unavailable. Add the matching full experiment CSV to automatically fill them.")
+        st.caption("The thesis reports OOF utility for the top 3 only (Table 4.5). When opened, the heatmap shows those three documented utilities and marks the other 12 as unavailable. Add the matching full experiment CSV to automatically fill them.")
     st.markdown('<div class="ai-method-note"><b>How CatBoost was selected:</b> tune the 15 combinations using training folds, '
                 'calculate utility from OOF predictions, and choose the highest score before testing. '
                 '<b>Utility = 0.5 × Macro F1 + 0.5 × Fatal F2.</b> '
