@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v8.3 (app-wide light/dark switch and severity-coloured badges).
+AccidentIQ — FYP presentation edition v8.4 (tinted badges and aligned chart rows).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -345,6 +345,10 @@ h1,h2,h3,h4,[data-testid="stHeading"] h1,[data-testid="stHeading"] h2,
 [data-testid="stMetricLabel"] p{font-family:var(--label);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}
 [data-testid="stMetricValue"]{font-family:var(--disp);font-size:2.3rem;font-weight:700;}
 [data-testid="stPlotlyChart"]{padding:8px;}
+/* One border per panel, not a second inset card around each chart. */
+[data-testid="stColumn"] [data-testid="stPlotlyChart"]{padding:0;border:0;background:transparent;}
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stVerticalBlockBorderWrapper"]{flex:1 1 auto;}
+
 [data-testid="stMetric"]:hover,.glass:hover{border-color:var(--accent);background:var(--tint);}
 .glass{padding:18px 20px;height:100%;margin-bottom:1rem;border-left:4px solid var(--accent);}
 .glass h4{margin:0 0 8px;font-family:var(--disp);font-size:1.15rem;text-transform:uppercase;letter-spacing:.03em;padding:0;}
@@ -757,12 +761,16 @@ __ANIM__
 .ai-kpi-note{font-size:.84rem;line-height:1.4;opacity:.86;}
 .ai-delta{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:.85rem;font-weight:700;
           line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;}
-.ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
-.ai-delta.down{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;}
+/* Soft, translucent severity/delta pills: no bright solid fills. */
+.ai-delta.up,.ai-delta.slight{background:rgba(34,176,125,.15);color:#22B07D;border:1px solid rgba(34,176,125,.20);}
+.ai-delta.down,.ai-delta.fatal{background:rgba(239,68,68,.15);color:#EF4444;border:1px solid rgba(239,68,68,.20);}
+.ai-delta.serious{background:rgba(245,158,11,.15);color:#F59E0B;border:1px solid rgba(245,158,11,.20);}
 .ai-delta.neutral{background:var(--card);color:inherit;border:1px solid var(--line);}
-.ai-delta.fatal{background:#EF4444;color:#151515;border:1px solid #EF4444;}
-.ai-delta.serious{background:#F59E0B;color:#151515;border:1px solid #F59E0B;}
-.ai-delta.slight{background:#22B07D;color:#151515;border:1px solid #22B07D;}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .ai-delta.up,.ai-delta.slight{color:color-mix(in srgb,#22B07D 65%,currentColor);}
+  .ai-delta.down,.ai-delta.fatal{color:color-mix(in srgb,#EF4444 65%,currentColor);}
+  .ai-delta.serious{color:color-mix(in srgb,#F59E0B 65%,currentColor);}
+}
 /* Compact dashboard score strip, separate from filter-dependent collision KPIs. */
 .ai-dash-model{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:center;gap:16px;
   border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;
@@ -876,7 +884,7 @@ def pct(x):
 
 
 def style(fig, height=380):
-    """Transparent chart backgrounds and sizing; show() applies the selected app theme."""
+    """Transparent chart backgrounds and sizing; show() uses the native Streamlit theme."""
     fig.update_layout(
         height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Inter, Segoe UI, Arial, sans-serif", size=13),
@@ -893,17 +901,11 @@ _NEW_PLOTLY_API = "width" in inspect.signature(st.plotly_chart).parameters
 
 
 def show(fig, box=st):
-    # Explicit chart template follows the app switch, independent of the deployment's native theme.
-    light=theme_is_light()
-    fg="#18202C" if light else "#F1F5F9"
-    fig.update_layout(template="plotly_white" if light else "plotly_dark",
-                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      font=dict(color=fg), hoverlabel=dict(bgcolor="#FFFFFF" if light else "#20242B",font=dict(color=fg)))
+    """Render with the native Streamlit theme."""
     if _NEW_PLOTLY_API:
-        box.plotly_chart(fig, width="stretch", theme=None)
-    else:  # older Streamlit
-        box.plotly_chart(fig, use_container_width=True, theme=None)
-
+        box.plotly_chart(fig, width="stretch", theme="streamlit")
+    else:
+        box.plotly_chart(fig, use_container_width=True, theme="streamlit")
 
 def html_table(df, fmt=None, highlight_max=False):
     """Small table as plain HTML, so it follows the light / dark colours."""
@@ -1087,90 +1089,11 @@ def logo_icon_svg():
 
 
 def theme_is_light():
-    """Custom appearance choice takes priority over the Streamlit/browser default."""
-    mode=st.session_state.get("accidentiq_appearance")
-    if mode in ("Light","Dark"):
-        return mode=="Light"
+    """Respect the native Streamlit theme; no custom appearance control."""
     try:
         return st.context.theme.type == "light"
     except Exception:
         return False
-
-
-def appearance_switch():
-    """Page-independent switch; no changes to the server's global theme configuration."""
-    st.session_state.setdefault("accidentiq_appearance","Light" if theme_is_light() else "Dark")
-    left,right=st.columns([3,2],gap="small")
-    with right:
-        mode=st.radio("Appearance",["Light","Dark"],index=None,horizontal=True,
-                      key="accidentiq_appearance")
-    light=mode=="Light"
-    # Explicit palettes ensure the app still switches when a deployment has a fixed native theme.
-    bg,fg,surface,muted,line,amber=(
-        ("#F8FAFC","#18202C","#FFFFFF","#EEF1F5","#CFD6DF","#8C5F00") if light else
-        ("#141414","#F1F5F9","#20242B","#292E36","#424852","#FFD43B"))
-    card="rgba(255,255,255,.80)" if light else "rgba(32,36,43,.76)"
-    road="rgba(24,32,44,.20)" if light else "rgba(241,245,249,.17)"
-    css=("""
-    <style>
-    :root{
-      --ai-bg:BG;--ai-fg:FG;--ai-surface:SURFACE;--ai-muted:MUTED;--ai-line:LINE;
-      --card:CARD;--line:LINE;--road:ROAD;--amber-ink:AMBER;
-      --tint:rgba(242,169,0,.14);color-scheme:SCHEME;
-    }
-    .stApp{background-color:var(--ai-bg)!important;color:var(--ai-fg)!important;}
-    [data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stMainBlockContainer"]{
-      background-color:transparent!important;color:var(--ai-fg)!important;
-    }
-    [data-testid="stHeader"],[data-testid="stSidebar"],[data-testid="stBottom"]{
-      background-color:var(--ai-bg)!important;color:var(--ai-fg)!important;
-    }
-    [data-testid="stMarkdownContainer"],[data-testid="stMarkdownContainer"] p,
-    [data-testid="stMarkdownContainer"] li,[data-testid="stCaptionContainer"],
-    [data-testid="stCaptionContainer"] p,[data-testid="stHeading"],
-    [data-testid="stWidgetLabel"],[data-testid="stWidgetLabel"] p,
-    [data-testid="stRadio"] label,[data-testid="stCheckbox"] label,
-    [data-testid="stMetricLabel"],[data-testid="stMetricValue"],
-    [data-testid="stExpander"] summary,[data-testid="stExpander"] summary p,
-    [data-testid="stTopNavLink"],[data-testid="stSidebarNavLink"],
-    [data-testid="stToolbar"] button,[data-testid="stHeader"] button{
-      color:var(--ai-fg)!important;
-    }
-    [data-baseweb="select"] > div,[data-baseweb="input"] > div,
-    [data-baseweb="textarea"],[data-baseweb="base-input"],[data-baseweb="input"] input,
-    [data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,
-    [data-testid="stDateInput"] input,[data-testid="stTimeInput"] input,
-    [data-testid="stTextArea"] textarea{
-      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;
-      border-color:var(--ai-line)!important;
-    }
-    [data-baseweb="select"] [data-testid="stMarkdownContainer"],
-    [data-baseweb="select"] span,[data-baseweb="select"] svg,
-    [data-baseweb="popover"] [role="option"]{
-      color:var(--ai-fg)!important;
-    }
-    [data-baseweb="popover"] [role="listbox"],[data-baseweb="menu"],
-    [data-baseweb="popover"] [role="dialog"]{
-      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;
-    }
-    [data-baseweb="popover"] [role="option"]:hover{background-color:var(--ai-muted)!important;}
-    [data-testid="stButton"] button:not([kind="primary"]),
-    [data-testid="stFormSubmitButton"] button:not([kind="primary"]),
-    [data-testid="stDownloadButton"] button{
-      background-color:var(--ai-surface)!important;color:var(--ai-fg)!important;border-color:var(--ai-line)!important;
-    }
-    [data-testid="stButton"] button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"]{
-      background-color:#F2A900!important;color:#151515!important;border-color:#F2A900!important;
-    }
-    [data-testid="stButton"] button p,[data-testid="stFormSubmitButton"] button p{color:inherit!important;}
-    [data-testid="stExpander"],[data-testid="stVerticalBlockBorderWrapper"] > div{
-      border-color:var(--ai-line)!important;
-    }
-    </style>
-    """.replace("BG",bg).replace("FG",fg).replace("SURFACE",surface).replace("MUTED",muted)
-       .replace("LINE",line).replace("CARD",card).replace("ROAD",road).replace("AMBER",amber)
-       .replace("SCHEME","light" if light else "dark"))
-    st.markdown(css,unsafe_allow_html=True)
 
 
 def brand_bar():
@@ -2093,7 +2016,7 @@ def _panel(parent, height=None):
 
 
 def panel_pair(widths, height=None):
-    a, b = st.columns(widths, gap="large")
+    a, b = st.columns(widths, gap="medium")
     return _panel(a, height), _panel(b, height)
 
 
@@ -2258,49 +2181,57 @@ def live_dashboard(name, frame):
     section("Severity and risk conditions", None, n="1")
     key_point(f"<b>{(f['Severity']==3).mean():.1%}</b> of matching collisions are Slight. "
               "Compare the severity distribution and the conditions associated with more severe collisions.")
+    # Put comparison controls above the pair, so both chart canvases start at the same level.
+    dims = [d for d,c in BAR_DIMS.items() if c in f.columns]
+    fig, table = None, None
+    if dims:
+        dim = st.radio("Compare risk conditions by",dims,horizontal=True,key="ov_dim")
+        fig, table = severity_by_category(f,dim,height=360,avg=(f["Severity"]<=2).mean())
+    row_height=max(360,112+30*len(table)) if table is not None else 360
     pie_box, conditions_box = panel_pair([1,1])
     with pie_box:
         st.markdown("**Collision severity distribution**")
-        show(severity_pie(f,350))
+        show(severity_pie(f,row_height))
         st.caption("Fatal = fatal injury · Serious = serious injury · Slight = slight injury.")
     with conditions_box:
-        st.markdown("**Which conditions have higher severity?**")
-        dims = [d for d,c in BAR_DIMS.items() if c in f.columns]
-        if dims:
-            dim = st.radio("Compare by",dims,horizontal=True,key="ov_dim",label_visibility="collapsed")
-            fig, table = severity_by_category(f,dim,height=310,avg=(f["Severity"]<=2).mean())
-            if fig is not None:
-                st.markdown(
-                    f'<div class="ai-risk-legend" aria-label="Severity chart legend">'
-                    f'<span><i style="background:{ORANGE}" aria-hidden="true"></i>Serious</span>'
-                    f'<span><i style="background:{RED}" aria-hidden="true"></i>Fatal</span></div>',
-                    unsafe_allow_html=True)
-                show(fig)
-                st.caption("Fatal + Serious share. Dashed line = average across matching collisions.")
-            else:
-                st.info("Too few matching collisions for a reliable category comparison.")
+        st.markdown("**Severity by risk condition**")
+        if fig is not None:
+            fig.update_layout(height=row_height)
+            show(fig)
+            st.markdown(
+                f'<div class="ai-risk-legend" aria-label="Severity chart legend">'
+                f'<span><i style="background:{ORANGE}" aria-hidden="true"></i>Serious</span>'
+                f'<span><i style="background:{RED}" aria-hidden="true"></i>Fatal</span></div>',
+                unsafe_allow_html=True)
+            st.caption("Fatal + Serious share. Dashed line = average across matching collisions.")
+        elif dims:
+            st.info("Too few matching collisions for a reliable category comparison.")
         else:
             st.info("No road or weather comparison columns are available in this export.")
-    # Row 2 — the original map and trend visualizations, open immediately.
+    # Row 2 — controls outside equal-height map and trend panels.
     section("Where and when collisions happen",None,n="2")
+    map_controls, time_controls=st.columns([1,1],gap="medium")
+    with map_controls:
+        mode=st.radio("Map style",["Points","Heat map"],horizontal=True,key="ov_map_style")
+    with time_controls:
+        by,measure=trend_controls(st,"ov_trend",default="Year")
+    row_height=450
     left,right=panel_pair([1,1])
     with left:
         st.markdown("**Collision locations**")
-        mode=st.radio("Map style",["Points","Heat map"],horizontal=True,key="ov_map_style",label_visibility="collapsed")
-        uk_map(f,mode,height=430)
+        uk_map(f,mode,height=row_height)
         if mode=="Heat map":
             st.caption("Brighter areas show greater density in the displayed sample.")
     with right:
         st.markdown("**Collision trends**")
-        by,measure=trend_controls(st,"ov_trend",default="Year")
         if by and f[by].notna().any():
-            show(trend_chart(f,by,measure,height=430))
+            show(trend_chart(f,by,measure,height=row_height))
             st.caption("Change period or measure to explore all matching collisions.")
         else:
             st.info("No valid time values match these filters.")
     # Keep the research finding concise and visibly separate from filter-driven charts.
     section("Top severity predictors",None,n="3")
-    chart, takeaway=panel_pair([3,2])
+    chart, takeaway=panel_pair([1,1])
     with chart:
         st.markdown("**Reported CatBoost feature importance**")
         show(report_factors_chart())
@@ -3199,15 +3130,17 @@ def model_page():
                                      text=[f"{v:.1%}" for v in vals],textposition="outside",
                                      customdata=comparison[["Imbalance option","Test macro F1"]],
                                      hovertemplate="%{x}<br>%{fullData.name}: %{y:.1%}<br>%{customdata[0]}<br>Macro F1: %{customdata[1]:.3f}<extra></extra>"))
-            style(fig,300)
-            fig.update_layout(barmode="group",margin=dict(l=20,r=15,t=12,b=70),
-                              legend=dict(orientation="h",y=-.2,x=0),showlegend=True)
-            fig.update_yaxes(range=[0,.50],tickformat=".0%",title="Recall")
-            fig.update_xaxes(title=None)
+            style(fig,360)
+            fig.update_layout(barmode="group",margin=dict(l=20,r=15,t=25,b=45),showlegend=False)
+            fig.update_yaxes(range=[0,.50],tickformat=".0%",title="Recall",automargin=True)
+            fig.update_xaxes(title=None,automargin=True)
             show(fig)
-            html_table(comparison.set_index("Model")[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
-            st.caption("Comparison uses each algorithm's highest test macro F1 configuration. All 15 Fatal and Serious recall results are available in the selection matrix above.")
-            st.caption("CatBoost has the highest recall for both classes among these three configurations, not necessarily across all 15 trials.")
+            st.markdown(
+                f'<div class="ai-risk-legend" aria-label="Recall chart legend">'
+                f'<span><i style="background:{RED}" aria-hidden="true"></i>Fatal recall</span>'
+                f'<span><i style="background:{ORANGE}" aria-hidden="true"></i>Serious recall</span></div>',
+                unsafe_allow_html=True)
+            st.caption("CatBoost leads both recalls among these three configurations, not necessarily across all 15 trials.")
         with right:
             st.markdown("**Confusion matrix · CatBoost**")
             cm=pd.DataFrame(REPORT_CONFUSION,index=SEV_ORDER,columns=SEV_ORDER)
@@ -3218,10 +3151,13 @@ def model_page():
                                      hovertemplate="Actual %{y}<br>Predicted %{x}: %{z}%<extra></extra>"))
             fig.update_yaxes(title="Actual severity",autorange="reversed")
             fig.update_xaxes(title="Predicted severity")
-            style(fig,300)
+            style(fig,360)
             fig.update_layout(margin=dict(l=15,r=15,t=8,b=38))
             show(fig)
             st.caption("The diagonal shows correct predictions within each actual severity class. Rounded percentages may sum to 99%.")
+        st.markdown("**Configurations used in the recall comparison**")
+        html_table(comparison.set_index("Model")[["Imbalance option","Test macro F1"]],{"Test macro F1":"{:.3f}"},highlight_max=True)
+        st.caption("Each algorithm's highest test macro F1 configuration is shown; all 15 experiments remain in the selection matrix.")
         st.caption("Reported FYP results · thesis Sections 3.7.4, 3.8.5, 4.3.4 and 4.4; Tables 4.5–4.8.")
 
 
@@ -3236,7 +3172,6 @@ try:
     nav = st.navigation(PAGES, position="top")
 except TypeError:  # Streamlit 1.36 - 1.45: menu goes to the sidebar (hamburger button on phones)
     nav = st.navigation(PAGES)
-appearance_switch()
 nav.run()
 
 st.caption("AccidentIQ · UK DfT STATS19, Great Britain, 2006–2025 · FYP research presentation. Live functions require matching original exports.")
