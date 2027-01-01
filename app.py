@@ -1,5 +1,5 @@
 """
-AccidentIQ — FYP presentation edition v7.8 (optional six-metric heatmap).
+AccidentIQ — FYP presentation edition v8.1 (poster-matched AccidentIQ wordmark).
 Navigation: Dashboard → Model → Predict.
 Reported figures are from the supplied FYP thesis (Chapters 3–4, Tables 4.5–4.8)
 and A2 exhibition poster, not recomputed results or simulated records.
@@ -237,19 +237,21 @@ def fname(f):
 
 
 # ================================================================= styling (theme-agnostic CSS)
-# Visual language: road signage. Hazard-stripe bars, lane-marking dividers, condensed sign lettering, mono labels,
+# Visual language: road signage. Hazard-stripe bars, lane-marking dividers, modern geometric lettering, clear labels,
 # square corners. Every colour is derived from the CURRENT text colour (currentColor) or is a translucent tint,
 # so the same CSS looks right on Streamlit's light and dark themes.
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 :root{
   --accent:#F2A900; --accent2:#38A3D8; --warn:#F59E0B;
   --card:rgba(128,128,128,.07); --line:rgba(128,128,128,.30); --tint:rgba(242,169,0,.15);
   --shadow:rgba(0,0,0,.12);
   --road:rgba(128,128,128,.32); --amber-ink:#D99A00;
-  --disp:'Barlow Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;
-  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --disp:'Space Grotesk','Arial Narrow','Segoe UI',Arial,sans-serif;
+  --body:'DM Sans','Segoe UI',Arial,sans-serif;
+  --label:'Space Grotesk','Segoe UI',Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @supports (color: color-mix(in srgb, red 50%, blue)){
   :root{
@@ -279,7 +281,21 @@ CSS = """
 [data-testid="stDecoration"],[data-testid="stAppDeployButton"],.stAppDeployButton,footer{display:none !important;}
 .block-container{padding-top:5.2rem;padding-bottom:3rem;max-width:1440px;}
 html{scroll-behavior:smooth;}
-h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
+/* Two coordinated browser fonts, with local fallbacks if web fonts are blocked. */
+html,body,.stApp{font-family:var(--body);}
+[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"],
+[data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label,[data-testid="stCheckbox"] label,
+[data-testid="stSelectbox"] input,[data-testid="stMultiSelect"] input,
+[data-testid="stButton"] button p,[data-testid="stFormSubmitButton"] button p,
+[data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,
+[data-testid="stExpander"] summary p,[data-testid="stSidebarNavLink"]{
+  font-family:var(--body);
+}
+[data-testid="stMarkdownContainer"] p{line-height:1.57;}
+h1,h2,h3,h4,[data-testid="stHeading"] h1,[data-testid="stHeading"] h2,
+[data-testid="stHeading"] h3,[data-testid="stHeading"] h4{
+  font-family:var(--disp);font-weight:700;letter-spacing:-.025em;
+}
 .muted{opacity:.72;}
 
 /* Hero: dark asphalt panel, hazard stripe on top, lane marking along the bottom */
@@ -292,21 +308,21 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 }
 .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;
               background:repeating-linear-gradient(-45deg,#F2A900 0 12px,#0B1220 12px 24px);}
-.hero .hero-title{font-family:var(--disp);font-size:clamp(2rem,3.6vw,3.2rem);text-transform:uppercase;
-                  letter-spacing:.01em;line-height:1.02;font-weight:800;margin:16px 0 10px;padding:0;}
+.hero .hero-title{font-family:var(--disp);font-size:clamp(1.9rem,3.4vw,3.15rem);text-transform:none;
+                  letter-spacing:-.045em;line-height:1.11;font-weight:700;margin:16px 0 10px;padding:0;}
 .hero p{font-size:1.02rem;margin:0;max-width:880px;line-height:1.6;opacity:.82;}
-.tag{display:inline-block;font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;font-weight:600;color:#111;
+.tag{display:inline-block;font-family:var(--label);font-size:.7rem;letter-spacing:.14em;font-weight:600;color:#111;
      text-transform:uppercase;background:var(--accent);padding:4px 10px;border-radius:2px;}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;}
-.hchip{font-family:var(--mono);font-size:.72rem;padding:5px 10px;border:1px solid rgba(242,169,0,.7);color:var(--amber-ink);
+.hchip{font-family:var(--label);font-size:.72rem;padding:5px 10px;border:1px solid rgba(242,169,0,.7);color:var(--amber-ink);
        border-radius:3px;}
 
 /* Section headings: numbered road-sign plate + dashed lane line */
 .sect{display:flex;align-items:center;gap:12px;margin:30px 0 4px;}
-.sect .n{font-family:var(--mono);font-size:.78rem;font-weight:700;background:var(--accent);color:#111;
+.sect .n{font-family:var(--label);font-size:.78rem;font-weight:700;background:var(--accent);color:#111;
          padding:5px 8px;border-radius:2px;line-height:1;}
-.sect h3{margin:0;padding:0;font-family:var(--disp);font-size:1.6rem;font-weight:700;text-transform:uppercase;
-         letter-spacing:.02em;}
+.sect h3{margin:0;padding:0;font-family:var(--disp);font-size:1.5rem;font-weight:700;text-transform:none;
+         letter-spacing:-.025em;}
 .sect::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90deg,var(--line) 0 10px,transparent 10px 18px);}
 
 /* Panels and metric blocks (square, lane-marked on the left) */
@@ -314,14 +330,14 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
   background:var(--card);border:1px solid var(--line);border-radius:4px;
   transition:border-color .2s ease,background .2s ease;}
 [data-testid="stMetric"]{padding:16px 18px;border-left:4px solid var(--accent);}
-[data-testid="stMetricLabel"] p{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}
+[data-testid="stMetricLabel"] p{font-family:var(--label);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}
 [data-testid="stMetricValue"]{font-family:var(--disp);font-size:2.3rem;font-weight:700;}
 [data-testid="stPlotlyChart"]{padding:8px;}
 [data-testid="stMetric"]:hover,.glass:hover{border-color:var(--accent);background:var(--tint);}
 .glass{padding:18px 20px;height:100%;margin-bottom:1rem;border-left:4px solid var(--accent);}
 .glass h4{margin:0 0 8px;font-family:var(--disp);font-size:1.15rem;text-transform:uppercase;letter-spacing:.03em;padding:0;}
 .glass p{margin:0;font-size:.92rem;line-height:1.55;opacity:.9;}
-.insight .lbl{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
+.insight .lbl{font-family:var(--label);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
 .insight .big{font-family:var(--disp);font-size:2.6rem;font-weight:800;line-height:1.1;margin:6px 0 8px;
               display:inline-block;border-bottom:4px solid var(--accent);}
 .callout{padding:14px 18px;border-radius:4px;margin:8px 0 18px;font-size:.98rem;line-height:1.55;
@@ -337,14 +353,14 @@ h1,h2,h3,h4{font-family:var(--disp);letter-spacing:.01em;}
 .tbl{width:100%;border-collapse:collapse;font-size:.92rem;}
 .tbl th,.tbl td{padding:11px 14px;text-align:right;white-space:nowrap;}
 .tbl th:first-child,.tbl td:first-child{text-align:left;}
-.tbl thead th{background:var(--tint);font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;}
+.tbl thead th{background:var(--tint);font-family:var(--label);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;}
 .tbl tbody th{font-weight:600;}
 .tbl tbody tr + tr th,.tbl tbody tr + tr td{border-top:1px solid var(--line);}
 .tbl td.best{background:var(--tint);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent);}
 hr{border-color:var(--line);}
 button:active{transform:scale(.98);}
 [data-baseweb="select"] > div:hover{border-color:var(--accent) !important;}
-button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;}
+button[data-baseweb="tab"] p{font-family:var(--label);font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;}
 [data-baseweb="tab-highlight"]{background:var(--accent) !important;}
 
 /* Loading (own class names so they do not clash with the collision scene) */
@@ -362,7 +378,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .bar-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:.96rem;}
 .bar-row .name{font-family:var(--disp);font-size:1.2rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;}
 .bar-row .desc{opacity:.65;font-size:.82rem;margin-left:8px;}
-.bar-row .val{font-family:var(--mono);font-weight:600;font-variant-numeric:tabular-nums;}
+.bar-row .val{font-family:var(--label);font-weight:600;font-variant-numeric:tabular-nums;}
 .track{position:relative;height:14px;border-radius:2px;background:var(--card);border:1px solid var(--line);margin-top:6px;}
 .fill{height:100%;width:0;border-radius:1px;animation:grow 1s cubic-bezier(.2,.75,.25,1) forwards;animation-delay:var(--d,0s);}
 @keyframes grow{from{width:0}to{width:var(--w)}}
@@ -384,11 +400,11 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 /* Top navigation bar */
 [data-testid="stHeader"]{border-bottom:1px solid var(--line);box-shadow:0 2px 14px var(--shadow);}
 [data-testid="stToolbar"]{padding:0 .5rem;}
-[data-testid="stHeaderLogo"]{height:2rem;width:auto;}
+[data-testid="stHeaderLogo"]{height:2.35rem;width:auto;max-width:210px;object-fit:contain;}
 [data-testid="stTopNavLinkContainer"]{gap:2px;}
 [data-testid="stTopNavLink"]{
-  background:transparent !important;border-radius:0 !important;font-family:var(--mono) !important;
-  font-size:.76rem !important;font-weight:600 !important;letter-spacing:.07em;text-transform:uppercase;
+  background:transparent !important;border-radius:0 !important;font-family:var(--label) !important;
+  font-size:.86rem !important;font-weight:700 !important;letter-spacing:.015em;text-transform:none;
   padding:.5rem .9rem !important;opacity:.7;transition:opacity .15s ease, background .15s ease !important;}
 [data-testid="stTopNavLink"]:hover{opacity:1;background:var(--tint) !important;}
 [data-testid="stTopNavLink"][aria-current="page"]{opacity:1;color:inherit !important;
@@ -414,7 +430,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .scene-head .txt{font-size:.95rem;opacity:.8;line-height:1.5;}
 .hero .scene{margin:22px 0 0;border:1px solid var(--line);box-shadow:none;border-radius:4px;background:rgba(128,128,128,.05);}
 .hero .scene-foot{padding:8px 12px;}
-.scene-foot{padding:0 24px 14px;font-family:var(--mono);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
+.scene-foot{padding:0 24px 14px;font-family:var(--label);font-size:.72rem;opacity:.55;letter-spacing:.04em;}
 .stage{position:relative;height:236px;overflow:hidden;
        background-image:radial-gradient(rgba(128,128,128,.30) 1px,transparent 1.2px);background-size:22px 22px;}
 .layer{position:absolute;inset:0;animation:shake 9s linear infinite;}
@@ -628,7 +644,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .ped.stand .lg,.ped.stand .arm{animation:none;}
 .ped.stand .pf{animation-duration:2.4s;}
 .ped .alert{position:absolute;left:3px;top:-18px;width:15px;height:15px;border-radius:50%;background:#EF4444;color:#fff;
-            font:700 11px/15px var(--mono);text-align:center;opacity:0;animation:react 9s infinite;}
+            font:700 11px/15px var(--label);text-align:center;opacity:0;animation:react 9s infinite;}
 @keyframes react{0%,41%{opacity:0;transform:translateY(4px) scale(.6);}43%{opacity:1;transform:none;}70%{opacity:1;}74%,100%{opacity:0;}}
 @keyframes swing{from{transform:rotate(-28deg);}to{transform:rotate(28deg);}}
 @keyframes bob{from{transform:translateY(0);}to{transform:translateY(-1.5px);}}
@@ -638,7 +654,7 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 /* "How to read" and "What it says" notes under every chart */
 .howto,.takeaway{display:flex;gap:12px;align-items:baseline;padding:9px 14px;margin:6px 0 0;font-size:.9rem;line-height:1.5;
                  border-radius:4px;border:1px solid var(--line);background:var(--card);}
-.howto b,.takeaway b{font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
+.howto b,.takeaway b{font-family:var(--label);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
                      padding:2px 7px;border-radius:2px;background:var(--line);font-weight:600;}
 .takeaway{border-left:4px solid var(--accent);background:var(--tint);}
 .takeaway b{background:var(--accent);color:#111;}
@@ -656,23 +672,23 @@ button[data-baseweb="tab"] p{font-family:var(--mono);font-size:.8rem;letter-spac
 .bestm .sub{font-size:.84rem;opacity:.72;margin-top:2px;}
 .bestm .stats{display:flex;gap:26px;flex-wrap:wrap;}
 .bestm .st b{display:block;font-family:var(--disp);font-size:1.7rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;}
-.bestm .st span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;opacity:.7;}
+.bestm .st span{font-family:var(--label);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;opacity:.7;}
 
 /* Predict page: panel title, verdict card */
-.pn-title{font-family:var(--mono);font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;
+.pn-title{font-family:var(--label);font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;
           margin:2px 0 8px;display:flex;align-items:center;gap:8px;}
 .pn-title::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--accent);}
 .verdict{display:grid;grid-template-columns:1.15fr 1fr;border:1px solid var(--line);border-left:6px solid var(--vc);
          border-radius:4px;background:var(--card);margin:0 0 14px;overflow:hidden;}
 .verdict > div{padding:16px 20px;display:flex;flex-direction:column;gap:3px;}
 .verdict > div + div{border-left:2px dashed var(--line);}
-.v-lbl{font-family:var(--mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
+.v-lbl{font-family:var(--label);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7;font-weight:600;}
 .v-big{font-family:var(--disp);font-size:3rem;font-weight:800;line-height:1;text-transform:uppercase;color:var(--vc);}
 .v-num{font-family:var(--disp);font-size:3rem;font-weight:800;line-height:1;color:var(--lc);}
 .v-sub{font-size:.88rem;opacity:.78;}
 .bestm.alt{border-left-color:var(--line);background:var(--card);}
 .bestm.alt .star{background:var(--line);color:inherit;}
-.bestm .nm small{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;font-weight:600;margin-left:8px;padding:2px 6px;
+.bestm .nm small{font-family:var(--label);font-size:.62rem;letter-spacing:.1em;font-weight:600;margin-left:8px;padding:2px 6px;
                  border-radius:2px;vertical-align:middle;background:var(--accent);color:#111;}
 .bestm.alt .nm small{background:var(--line);color:inherit;}
 
@@ -700,12 +716,12 @@ __ANIM__
 /* v5: key-point line (what to say), method flow strip (Chapter 3), compact tables */
 .say{display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;padding:10px 14px;border-radius:4px;
      border:1px dashed var(--line);background:var(--card);font-size:.97rem;line-height:1.5;}
-.say .ch{font-family:var(--mono);font-size:.66rem;font-weight:700;letter-spacing:.08em;background:var(--accent);color:#111;
+.say .ch{font-family:var(--label);font-size:.66rem;font-weight:700;letter-spacing:.08em;background:var(--accent);color:#111;
          padding:3px 7px;border-radius:2px;white-space:nowrap;margin-top:2px;}
 .flow{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:6px 0 6px;}
 .flow .st{position:relative;padding:12px 14px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:4px;
           background:var(--card);animation:pop .65s cubic-bezier(.2,.9,.3,1.25) backwards;animation-delay:calc(var(--i) * .09s);}
-.flow .st .ch{font-family:var(--mono);font-size:.66rem;letter-spacing:.08em;font-weight:700;color:var(--amber-ink);display:block;margin-bottom:2px;}
+.flow .st .ch{font-family:var(--label);font-size:.66rem;letter-spacing:.08em;font-weight:700;color:var(--amber-ink);display:block;margin-bottom:2px;}
 .flow .st b{display:block;font-family:var(--disp);text-transform:uppercase;font-size:1.1rem;letter-spacing:.02em;margin-bottom:3px;}
 .flow .st .t{font-size:.8rem;line-height:1.4;opacity:.86;display:block;}
 .flow .st:not(:last-child)::after{content:"▶";position:absolute;right:-11px;top:50%;transform:translateY(-50%);font-size:.65rem;
@@ -722,11 +738,11 @@ __ANIM__
 .ai-kpi{min-width:0;min-height:140px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
         padding:14px 16px;border:1px solid var(--line);border-top:4px solid var(--kpi-accent,var(--accent));border-radius:6px;background:var(--card);
         box-shadow:0 3px 12px rgba(0,0,0,.045);}
-.ai-kpi-label{font-family:var(--mono);font-weight:600;font-size:.72rem;letter-spacing:.025em;text-transform:uppercase;line-height:1.25;}
-.ai-kpi-value{font-family:var(--disp);font-weight:800;font-size:clamp(1.65rem,2.6vw,2.55rem);line-height:1.05;margin:10px 0 9px;
+.ai-kpi-label{font-family:var(--label);font-weight:600;font-size:.78rem;letter-spacing:.025em;text-transform:uppercase;line-height:1.25;}
+.ai-kpi-value{font-family:var(--disp);font-weight:700;font-size:clamp(1.5rem,2.35vw,2.35rem);letter-spacing:-.045em;line-height:1.1;margin:10px 0 9px;
               white-space:nowrap;font-variant-numeric:tabular-nums;}
 .ai-kpi-bottom{min-height:45px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;width:100%;}
-.ai-kpi-note{font-size:.75rem;line-height:1.3;opacity:.75;}
+.ai-kpi-note{font-size:.8rem;line-height:1.35;opacity:.75;}
 .ai-delta{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:.81rem;font-weight:700;
           line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .ai-delta.up{background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;}
@@ -743,6 +759,10 @@ __ANIM__
 @media(max-width:800px){.ai-dash-model{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
   .ai-dash-model-intro{grid-column:1/-1;}.ai-dash-model-stat{padding-left:0;border-left:0;}}
 @media(max-width:420px){.ai-dash-model{grid-template-columns:1fr;}.ai-dash-model-stat{border-top:1px solid var(--line);padding-top:10px;}}
+/* Dashboard risk chart legend is outside the Plotly canvas to avoid axis overlap. */
+.ai-risk-legend{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 20px;margin:6px 0 0;font-size:.85rem;}
+.ai-risk-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+.ai-risk-legend i{display:inline-block;width:12px;height:12px;border-radius:2px;}
 .ai-rule-strip{display:flex;flex-wrap:wrap;gap:7px;margin:.5rem 0 .65rem;align-items:center;}
 .ai-rule-strip span{padding:6px 11px;border-radius:5px;border:1px solid var(--line);background:var(--card);font-size:.89rem;}
 .ai-rule-strip b{font-variant-numeric:tabular-nums;}
@@ -752,25 +772,25 @@ __ANIM__
 /* Model selection: one compact full-width score matrix, no nested chart cards. */
 .ai-selection{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 18px;
               border:1px solid rgba(242,169,0,.55);border-left:5px solid var(--accent);border-radius:6px;background:var(--tint);margin:8px 0 12px;}
-.ai-selection-name{font:800 clamp(1.45rem,2.5vw,2rem) var(--disp);letter-spacing:.025em;line-height:1;}
+.ai-selection-name{font:700 clamp(1.4rem,2.4vw,1.95rem) var(--disp);letter-spacing:-.025em;line-height:1;}
 .ai-selection-sub{font-size:.88rem;opacity:.82;margin-top:6px;}
 .ai-selection-score{text-align:right;font:800 2rem var(--disp);color:var(--amber-ink);line-height:1;}
-.ai-selection-score small{display:block;font:600 .72rem var(--mono);letter-spacing:.02em;text-transform:uppercase;opacity:.8;margin-top:7px;}
-.ai-selected-label{background:var(--accent);color:#111;border-radius:3px;font:.7rem var(--mono);font-weight:700;letter-spacing:.07em;padding:4px 7px;vertical-align:middle;margin-left:10px;}
+.ai-selection-score small{display:block;font:600 .72rem var(--label);letter-spacing:.02em;text-transform:uppercase;opacity:.8;margin-top:7px;}
+.ai-selected-label{background:var(--accent);color:#111;border-radius:3px;font:.7rem var(--label);font-weight:700;letter-spacing:.07em;padding:4px 7px;vertical-align:middle;margin-left:10px;}
 .ai-utility-top{display:flex;flex-wrap:wrap;align-items:center;gap:18px 26px;padding:10px 0 12px;font-size:.9rem;}
 .ai-utility-top b{font-variant-numeric:tabular-nums;}
 .ai-utility-top .ai-muted{opacity:.7;}
 .ai-exp-wrap{width:100%;overflow-x:auto;margin:8px 0 10px;}
 .ai-exp-table{width:100%;min-width:600px;border:1px solid var(--line);border-spacing:0;border-radius:6px;overflow:hidden;table-layout:fixed;
               font-variant-numeric:tabular-nums;}
-.ai-exp-table th{font-family:var(--mono);font-weight:600;text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.02em;
+.ai-exp-table th{font-family:var(--label);font-weight:600;text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.02em;
                  padding:12px 14px;background:var(--card);line-height:1.3;}
 .ai-exp-table th:first-child{width:28%;}
 .ai-exp-table tbody th{font-family:inherit;font-weight:600;font-size:.88rem;text-transform:none;letter-spacing:0;}
 .ai-exp-table td{padding:9px 14px;border-top:1px solid var(--line);border-left:1px solid var(--line);vertical-align:middle;}
 .ai-exp-table tbody th{border-top:1px solid var(--line);}
 .ai-exp-table td.ai-winner{background:var(--tint);box-shadow:inset 0 0 0 2px var(--accent);}
-.ai-exp-value{font-weight:700;display:flex;align-items:center;justify-content:space-between;font-size:.93rem;line-height:1.25;}
+.ai-exp-value{font-family:var(--disp);font-weight:700;display:flex;align-items:center;justify-content:space-between;font-size:.93rem;line-height:1.25;}
 .ai-exp-star{color:var(--amber-ink);font-size:1.05rem;}
 .ai-exp-track{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:7px;}
 .ai-exp-fill{height:100%;border-radius:4px;background:var(--bar-color);}
@@ -780,11 +800,11 @@ __ANIM__
     border:1px solid var(--line);border-radius:6px;overflow:hidden;font-variant-numeric:tabular-nums;}
 .ai-heat-table th,.ai-heat-table td{padding:10px 8px;text-align:center;line-height:1.25;}
 .ai-heat-table thead th{background:var(--card);font-size:.76rem;font-weight:700;border-bottom:1px solid var(--line);}
-.ai-heat-table thead .ai-heat-group{font-family:var(--mono);font-size:.69rem;text-transform:uppercase;letter-spacing:.04em;}
+.ai-heat-table thead .ai-heat-group{font-family:var(--label);font-size:.69rem;text-transform:uppercase;letter-spacing:.04em;}
 .ai-heat-table .ai-heat-label{width:28%;text-align:left;padding-left:14px;}
 .ai-heat-table tbody th{background:var(--card);font-size:.84rem;font-weight:600;white-space:nowrap;border-bottom:1px solid var(--line);}
 .ai-heat-table tbody th small{display:block;font-size:.71rem;font-weight:500;opacity:.78;margin-top:3px;}
-.ai-heat-table tbody td{font-size:.88rem;font-weight:750;border:1px solid rgba(255,255,255,.12);}
+.ai-heat-table tbody td{font-family:var(--disp);font-size:.88rem;font-weight:700;border:1px solid rgba(255,255,255,.12);}
 .ai-heat-table .ai-heat-missing{background:var(--card);color:inherit;}
 .ai-heat-table .ai-heat-start>*{border-top:3px solid var(--card);}
 .ai-heat-table .ai-heat-selected>*{border-top:2px solid var(--accent)!important;border-bottom:2px solid var(--accent)!important;}
@@ -845,7 +865,8 @@ def style(fig, height=380):
     so the charts switch between light and dark together with the rest of the app."""
     fig.update_layout(
         height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(size=13), title=dict(text=fig.layout.title.text or "", font=dict(size=16), x=0.02),
+        font=dict(family="DM Sans, Segoe UI, Arial, sans-serif", size=13),
+        title=dict(text=fig.layout.title.text or "", font=dict(family="Space Grotesk, Segoe UI, Arial, sans-serif", size=16), x=0.02),
         margin=dict(l=14, r=14, t=56, b=14), legend=dict(orientation="h", y=-0.22, title=None),
     )
     fig.update_xaxes(gridcolor=NEUTRAL, zeroline=False)
@@ -1025,21 +1046,25 @@ def pick_one(label, options, key, default):
 
 
 def logo_svg(light):
-    """Badge logo. Light variant on a light theme, dark variant otherwise. textLength fixes the wordmark width, so it
-    cannot overlap when the browser falls back to another font inside an <img>."""
-    plate, ink = ("#FFFFFF", "#111827") if light else ("#0B1220", "#F1F5F9")
+    """Poster-style wordmark: yellow Accident, black IQ in a yellow rounded badge."""
+    # Use a small dark plate on either theme for the same contrast as the supplied poster.
     return (
-        "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='40' viewBox='0 0 200 40'>"
-        f"<rect x='1' y='1' width='198' height='38' rx='8' fill='{plate}' stroke='#F2A900' stroke-width='1.5'/>"
-        "<g transform='translate(24 20)'>"
-        "<rect x='-12' y='-12' width='24' height='24' rx='4' transform='rotate(45)' fill='#F2A900'/>"
-        "<rect x='-1.6' y='-7' width='3.2' height='8' rx='1.2' fill='#0B1220'/>"
-        "<circle cx='0' cy='5.2' r='1.9' fill='#0B1220'/></g>"
-        "<text x='46' y='27' font-family='Arial Narrow,Arial,Helvetica,sans-serif' font-size='20' font-weight='800' "
-        f"fill='{ink}' textLength='100' lengthAdjust='spacingAndGlyphs'>ACCIDENT</text>"
-        "<rect x='152' y='9' width='38' height='22' rx='4' fill='#F2A900'/>"
-        "<text x='171' y='26' text-anchor='middle' font-family='Arial Narrow,Arial,Helvetica,sans-serif' font-size='19' "
-        "font-weight='800' fill='#0B1220' textLength='24' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>")
+        "<svg xmlns='http://www.w3.org/2000/svg' width='374' height='82' viewBox='0 0 374 82' role='img' aria-label='AccidentIQ'>"
+        "<rect width='374' height='82' rx='7' fill='#141414'/>"
+        "<text x='9' y='61' font-family='Arial,Helvetica,sans-serif' font-size='59' font-weight='700' "
+        "fill='#FFD43B' textLength='264' lengthAdjust='spacingAndGlyphs'>Accident</text>"
+        "<rect x='281' y='6' width='84' height='70' rx='12' fill='#FFD43B'/>"
+        "<text x='323' y='62' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='55' "
+        "font-weight='800' fill='#141414' textLength='61' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>")
+
+
+def logo_icon_svg():
+    """Compact IQ mark when Streamlit collapses the wordmark on smaller screens."""
+    return (
+        "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80' role='img' aria-label='AccidentIQ'>"
+        "<rect x='1' y='1' width='78' height='78' rx='13' fill='#FFD43B'/>"
+        "<text x='40' y='61' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' "
+        "font-size='56' font-weight='800' fill='#141414' textLength='61' lengthAdjust='spacingAndGlyphs'>IQ</text></svg>")
 
 
 def theme_is_light():
@@ -1053,8 +1078,9 @@ def brand_bar():
     """Put the brand (logo + name) into the top navigation bar itself instead of a second bar in the page."""
     from urllib.parse import quote
     uri = "data:image/svg+xml;utf8," + quote(logo_svg(theme_is_light()))
+    icon_uri = "data:image/svg+xml;utf8," + quote(logo_icon_svg())
     try:
-        st.logo(uri, icon_image=uri, size="large", link=None)
+        st.logo(uri, icon_image=icon_uri, size="large", link=None)
     except Exception:  # very old Streamlit: no st.logo -> skip, the page still works
         pass
 
@@ -1833,9 +1859,12 @@ def severity_by_category(df, label, min_n=100, height=None, avg=None):
         fig.add_annotation(x=avg, y=1, yref="paper", text=f"Average {avg:.0%}", showarrow=False, xanchor="left",
                            yanchor="bottom", xshift=4, font=dict(size=11))
     fig.update_xaxes(tickformat=".0%", title=None, range=[0, top * 1.18])
-    fig = style(fig, height or max(300, 110 + 34 * len(tab)))
-    fig.update_layout(legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top", title=None),
-                      margin=dict(l=14, r=14, t=34, b=50))
+    # Reserve space for the x-axis tick labels, and grow for crowded categories.
+    # The labelled colour key is rendered outside the canvas by the Dashboard.
+    fig = style(fig, max(height or 300, 112 + 30 * len(tab)))
+    fig.update_layout(showlegend=False, margin=dict(l=14, r=30, t=38, b=40))
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
     return fig, tab
 
 
@@ -2142,6 +2171,11 @@ def live_dashboard(name, frame):
             dim = st.radio("Compare by",dims,horizontal=True,key="ov_dim",label_visibility="collapsed")
             fig, table = severity_by_category(f,dim,height=310,avg=(f["Severity"]<=2).mean())
             if fig is not None:
+                st.markdown(
+                    f'<div class="ai-risk-legend" aria-label="Severity chart legend">'
+                    f'<span><i style="background:{ORANGE}" aria-hidden="true"></i>Serious</span>'
+                    f'<span><i style="background:{RED}" aria-hidden="true"></i>Fatal</span></div>',
+                    unsafe_allow_html=True)
                 show(fig)
                 st.caption("Fatal + Serious share. Dashed line = average across matching collisions.")
             else:
